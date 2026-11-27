@@ -5,3 +5,7 @@
 *.suo
 /build-sanitize/
 /build-docs/
+*.lite_project.lua
+/build-lite-xl-release/
+/build-lite-xl-debug/
+
