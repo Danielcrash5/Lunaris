@@ -115,28 +115,40 @@ class State {
     /// the name that appears in error messages and tracebacks, Lunaris puts a
     /// `=` in front of it so that it is shown as given.
     ///
-    /// The State must not be in a moved-from state. The chunk name must not
-    /// contain a `\0`.
+    /// The traceback of an Error shows at most 21 frames: the first 10, a line
+    /// with `...` and the last 10.
     ///
     /// @param source The Luau source code.
-    /// @param chunkName The name of the chunk, shown in error messages.
+    /// @param chunkName The name of the chunk, shown in error messages. It must
+    /// not contain a null byte.
     /// @return The values the script returned, in order.
     /// @throws Error with ErrorKind::compile if the source does not compile.
     /// @throws Error with ErrorKind::runtime if the script raises an error.
-    /// @throws std::bad_alloc if compiling, loading or running the script runs
-    /// out of memory.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws Error with ErrorKind::state if the State is closed, for example
+    /// because it was moved from.
+    /// @throws std::invalid_argument if the chunk name contains a null byte.
+    /// @throws std::bad_alloc if Lunaris itself runs out of memory, outside of
+    /// the Luau state.
     ScriptResult script(std::string_view source,
                         std::string_view chunkName = "script");
 
     /// @brief Runs a script like script() but reports script errors as a
     /// value instead of throwing them.
     ///
-    /// The same preconditions as for script() apply.
+    /// Every Error that script() throws is returned as the error of the
+    /// result. It still throws what script() throws for a bad argument or for
+    /// missing memory outside of the Luau state.
     ///
     /// @param source The Luau source code.
-    /// @param chunkName The name of the chunk, shown in error messages.
+    /// @param chunkName The name of the chunk, shown in error messages. It must
+    /// not contain a null byte.
     /// @return The values the script returned, or the Error that describes why
     /// the script failed.
+    /// @throws std::invalid_argument if the chunk name contains a null byte.
+    /// @throws std::bad_alloc if Lunaris itself runs out of memory, outside of
+    /// the Luau state.
     [[nodiscard]] std::expected<ScriptResult, Error>
     safeScript(std::string_view source, std::string_view chunkName = "script");
 
