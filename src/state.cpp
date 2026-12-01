@@ -87,8 +87,7 @@ std::string errorValueMessage(lua_State *state, int index) {
     case LUA_TNUMBER: {
         std::size_t length = 0;
         const char *value = lua_tolstring(state, index, &length);
-        return value == nullptr ? std::string{}
-                                : std::string(value, length);
+        return value == nullptr ? std::string{} : std::string(value, length);
     }
     case LUA_TBOOLEAN:
         return lua_toboolean(state, index) != 0 ? "true" : "false";
@@ -98,12 +97,12 @@ std::string errorValueMessage(lua_State *state, int index) {
     }
 }
 
-std::optional<std::uint32_t>
-compileLineNumber(std::string_view message, std::string_view chunkName) {
+std::optional<std::uint32_t> compileLineNumber(std::string_view message,
+                                               std::string_view chunkName) {
     // Luau truncates displayed chunk names to LUA_IDSIZE - 1 characters.
     const std::string_view displayedName =
         chunkName.size() < LUA_IDSIZE ? chunkName
-                                     : chunkName.substr(0, LUA_IDSIZE - 1);
+                                      : chunkName.substr(0, LUA_IDSIZE - 1);
     if (!message.starts_with(displayedName) ||
         message.size() <= displayedName.size() ||
         message[displayedName.size()] != ':') {
@@ -122,13 +121,81 @@ compileLineNumber(std::string_view message, std::string_view chunkName) {
     }
 
     std::uint32_t line = 0;
-    const auto [parsedEnd, error] =
-        std::from_chars(message.data() + lineStart,
-                        message.data() + lineEnd, line);
+    const auto [parsedEnd, error] = std::from_chars(
+        message.data() + lineStart, message.data() + lineEnd, line);
     if (error != std::errc{} || parsedEnd != message.data() + lineEnd) {
         return std::nullopt;
     }
     return line;
+}
+
+// A traceback shows at most maxTracebackFrames frames. A longer one shows the
+// first tracebackHeadFrames, one line with tracebackMarker and the last
+// tracebackTailFrames. The limit keeps the traceback of a deep recursion (a
+// stack overflow) small, it is built while the script has already failed.
+constexpr int tracebackHeadFrames = 10;
+constexpr int tracebackTailFrames = 10;
+constexpr int maxTracebackFrames =
+    tracebackHeadFrames + 1 + tracebackTailFrames;
+constexpr std::string_view tracebackMarker = "...";
+
+// The message Luau gives when it runs out of memory.
+constexpr std::string_view outOfMemoryMessage = "not enough memory";
+
+[[nodiscard]] bool isCFrame(const lua_Debug &frame) noexcept {
+    return frame.what != nullptr && std::strcmp(frame.what, "C") == 0;
+}
+
+// Writes a frame in the format of luaL_traceback.
+void appendTracebackFrame(std::string &traceback, const lua_Debug &frame) {
+    if (frame.source != nullptr && frame.short_src != nullptr) {
+        traceback += frame.short_src;
+    }
+    if (frame.currentline > 0) {
+        traceback += ':';
+        traceback += std::to_string(frame.currentline);
+    }
+    if (frame.name != nullptr) {
+        traceback += " function ";
+        traceback += frame.name;
+    }
+    traceback += '\n';
+}
+
+// Builds the traceback like luaL_traceback does, but limited. C frames are
+// left out, as in luaL_traceback. The frames are counted first, so that the
+// full traceback is never built.
+std::string limitedTraceback(lua_State *state, int startLevel) {
+    int frameCount = 0;
+    lua_Debug frame{};
+    for (int level = startLevel; lua_getinfo(state, level, "s", &frame) != 0;
+         ++level) {
+        if (!isCFrame(frame)) {
+            ++frameCount;
+        }
+    }
+
+    const bool limited = frameCount > maxTracebackFrames;
+    std::string traceback;
+    int frameIndex = 0;
+    for (int level = startLevel; lua_getinfo(state, level, "sln", &frame) != 0;
+         ++level) {
+        if (isCFrame(frame)) {
+            continue;
+        }
+        const bool inHead = frameIndex < tracebackHeadFrames;
+        const bool inTail = frameIndex >= frameCount - tracebackTailFrames;
+        if (limited && !inHead && !inTail) {
+            if (frameIndex == tracebackHeadFrames) {
+                traceback += tracebackMarker;
+                traceback += '\n';
+            }
+        } else {
+            appendTracebackFrame(traceback, frame);
+        }
+        ++frameIndex;
+    }
+    return traceback;
 }
 
 struct RuntimeErrorCapture {
@@ -140,40 +207,42 @@ int runtimeErrorHandler(lua_State *state) {
     auto *capture = static_cast<RuntimeErrorCapture *>(
         lua_touserdata(state, lua_upvalueindex(1)));
     if (capture != nullptr) {
-        capture->details.kind = ErrorKind::runtime;
-        capture->details.message = errorValueMessage(state, 1);
+        // No exception may leave this function. If the details cannot be built,
+        // for example because memory is short, the error is still reported,
+        // only without them.
+        try {
+            capture->details.kind = ErrorKind::runtime;
+            capture->details.message = errorValueMessage(state, 1);
 
-        int tracebackStartLevel = 1;
-        for (int level = 1;; ++level) {
-            lua_Debug frame{};
-            if (lua_getinfo(state, level, "sl", &frame) == 0) {
-                break;
-            }
-            if (frame.what != nullptr && std::strcmp(frame.what, "C") != 0) {
-                if (frame.source != nullptr) {
-                    std::string_view sourceName(frame.source);
-                    if (sourceName.starts_with('=')) {
-                        sourceName.remove_prefix(1);
+            int tracebackStartLevel = 1;
+            for (int level = 1;; ++level) {
+                lua_Debug frame{};
+                if (lua_getinfo(state, level, "sl", &frame) == 0) {
+                    break;
+                }
+                if (!isCFrame(frame) && frame.what != nullptr) {
+                    if (frame.source != nullptr) {
+                        std::string_view sourceName(frame.source);
+                        if (sourceName.starts_with('=')) {
+                            sourceName.remove_prefix(1);
+                        }
+                        capture->details.chunkName.assign(sourceName);
                     }
-                    capture->details.chunkName.assign(sourceName);
+                    if (frame.currentline > 0) {
+                        capture->details.lineNumber =
+                            static_cast<std::uint32_t>(frame.currentline);
+                    }
+                    tracebackStartLevel = level;
+                    break;
                 }
-                if (frame.currentline > 0) {
-                    capture->details.lineNumber =
-                        static_cast<std::uint32_t>(frame.currentline);
-                }
-                tracebackStartLevel = level;
-                break;
             }
-        }
 
-        luaL_traceback(state, state, nullptr, tracebackStartLevel);
-        std::size_t tracebackLength = 0;
-        const char *traceback = lua_tolstring(state, -1, &tracebackLength);
-        if (traceback != nullptr) {
-            capture->details.traceback.assign(traceback, tracebackLength);
+            capture->details.traceback =
+                limitedTraceback(state, tracebackStartLevel);
+            capture->captured = true;
+        } catch (...) {
+            capture->captured = false;
         }
-        lua_pop(state, 1);
-        capture->captured = true;
     }
 
     lua_pushvalue(state, 1);
@@ -182,9 +251,6 @@ int runtimeErrorHandler(lua_State *state) {
 } // namespace
 
 State::State() : m_context(std::make_shared<detail::StateContext>()) {
-    if (!m_context->luaState()) {
-        throw std::bad_alloc();
-    }
 }
 
 State::~State() {
@@ -213,9 +279,6 @@ lua_State *State::luaState() const noexcept {
 }
 
 std::shared_ptr<detail::StateContext> State::context() const noexcept {
-    if (!m_context) {
-        return nullptr;
-    }
     return m_context;
 }
 
@@ -264,25 +327,30 @@ ScriptResult State::script(std::string_view source,
     lua_pushcclosure(state, runtimeErrorHandler, "lunaris runtime error", 1);
     const int errorHandlerIndex = lua_absindex(state, -1);
 
-    if (luau_load(state, luauChunkName.c_str(), bytecode.data(), bytecode.size(),
-                  LUA_GLOBALSINDEX) != 0) {
+    if (luau_load(state, luauChunkName.c_str(), bytecode.data(),
+                  bytecode.size(), LUA_GLOBALSINDEX) != 0) {
         const std::string message = errorValueMessage(state, -1);
-        if (message == "not enough memory") {
-            throw std::bad_alloc();
-        }
 
         ErrorDetails details;
-        details.kind = ErrorKind::compile;
         details.message = message;
         details.chunkName = chunkName;
-        details.lineNumber = compileLineNumber(message, chunkName);
+        if (message == outOfMemoryMessage) {
+            details.kind = ErrorKind::memory;
+        } else {
+            details.kind = ErrorKind::compile;
+            details.lineNumber = compileLineNumber(message, chunkName);
+        }
         throw Error(details);
     }
 
-    const int callStatus =
-        lua_pcall(state, 0, LUA_MULTRET, errorHandlerIndex);
+    const int callStatus = lua_pcall(state, 0, LUA_MULTRET, errorHandlerIndex);
     if (callStatus == LUA_ERRMEM) {
-        throw std::bad_alloc();
+        // Luau does not call the message handler when it is out of memory.
+        ErrorDetails details;
+        details.kind = ErrorKind::memory;
+        details.message = errorValueMessage(state, -1);
+        details.chunkName = chunkName;
+        throw Error(details);
     }
     if (callStatus != LUA_OK) {
         if (!runtimeError.captured) {
@@ -296,13 +364,15 @@ ScriptResult State::script(std::string_view source,
     const int stackTopAfter = lua_gettop(state);
     const int newValuesCount = stackTopAfter - stackTopBefore;
 
-    std::vector<int> references;
-    references.reserve(static_cast<std::size_t>(newValuesCount));
+    // The result owns each reference as soon as it exists. If lua_ref fails
+    // half way, its destructor releases the ones that were made.
+    ScriptResult result{m_context, {}};
+    result.m_references.reserve(static_cast<std::size_t>(newValuesCount));
     for (int i = 1; i <= newValuesCount; ++i) {
-        references.push_back(lua_ref(state, stackTopBefore + i));
+        result.m_references.push_back(lua_ref(state, stackTopBefore + i));
     }
 
-    return {m_context, std::move(references)};
+    return result;
 }
 
 std::expected<ScriptResult, Error>

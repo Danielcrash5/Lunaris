@@ -10,7 +10,7 @@ namespace lunaris {
 enum class ErrorKind : std::uint8_t {
     compile, ///< Compilation error.
     runtime, ///< Runtime error.
-    memory,  ///< Memory allocation error.
+    memory,  ///< The Luau state ran out of memory.
     state,   ///< The State the object belongs to is closed or invalid.
     type,    ///< The value is not of the expected type.
 };

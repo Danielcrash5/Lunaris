@@ -3,11 +3,8 @@
 Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
 Später-Liste, nicht in den Plan.
 
-**Nächster Schritt:** Globale Variablen und `get<T>` (Tabellenzeile 3): erst
-den API-Vertrag im Header festlegen, dann Tests und Example, dann die
-Implementierung. Zahlen sind `double`, `buffer` wird kopiert und Luau-`vector`
-bleibt beim Luau-Standardtyp. Eigene Vektortypen kommen über die C++-Bindings
-(Tabellenzeile 5).
+**Nächster Schritt:** `get<T>` (Tabellenzeile 3): Vertrag festlegen
+(Ganzzahlen, `float`, `buffer`), dann Tests und Implementierung.
 
 ## Zielsatz
 
@@ -66,6 +63,13 @@ Speicher, geschützte Globals).
 - `ScriptResult` zählt Indizes ab 0. Ein Zugriff nach dem Ende des States wirft
   eine `Error` mit `ErrorKind::state`, ein Index außerhalb von 0 bis
   `size() - 1` wirft `std::out_of_range`.
+- Ein Traceback zeigt höchstens 21 Frames: die ersten 10, eine Zeile `...` und
+  die letzten 10. Er wird mit `lua_getinfo` in zwei Durchläufen gebaut (erst
+  zählen, dann formatieren), nie als voller String.
+- Speichermangel in der Luau-VM (`LUA_ERRMEM`, später durch das Speicherlimit
+  der Sandbox) ist eine `Error` mit `ErrorKind::memory`. `std::bad_alloc` bleibt
+  für Speichermangel außerhalb der VM. `safeScript` wirft trotzdem
+  `std::invalid_argument` (Chunk-Name mit `\0`) und `std::bad_alloc`.
 - Bis `lunaris::Error` existiert, wirft `State` bei Speichermangel
   `std::bad_alloc`.
 - Usertypes verwenden Userdata-Tags. Die Zuordnung Typ → Tag liegt pro State

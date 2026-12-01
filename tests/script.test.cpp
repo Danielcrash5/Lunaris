@@ -59,7 +59,7 @@ TEST(ScriptTest, TypeRejectsAnIndexOutsideTheResult) {
     State state;
     const auto result = state.script("return 1");
 
-    EXPECT_THROW(result.type(1), std::out_of_range);
+    EXPECT_THROW((void)result.type(1), std::out_of_range);
 }
 
 TEST(ScriptResultTest, GetsSupportedValues) {
@@ -88,7 +88,7 @@ TEST(ScriptResultTest, GetRejectsAnIndexOutsideTheResult) {
     State state;
     const auto result = state.script("return 1.0");
 
-    EXPECT_THROW(result.get<double>(1), std::out_of_range);
+    EXPECT_THROW((void)result.get<double>(1), std::out_of_range);
 }
 
 TEST(ScriptTest, CompileFailureHasCompileDetails) {
@@ -175,5 +175,6 @@ TEST(ScriptTest, ResultReportsClosedStateAndCanStillBeDestroyed) {
         EXPECT_EQ(error.kind(), ErrorKind::state);
     }
 
-    // Destruction after the State has closed is part of ScriptResult's contract.
+    // Destruction after the State has closed is part of ScriptResult's
+    // contract.
 }
