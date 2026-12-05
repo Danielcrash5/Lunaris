@@ -3,8 +3,9 @@
 Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
 Später-Liste, nicht in den Plan.
 
-**Nächster Schritt:** `get<T>` (Tabellenzeile 3): Vertrag festlegen
-(Ganzzahlen, `float`, `buffer`), dann Tests und Implementierung.
+**Nächster Schritt:** `state["x"]` (Tabellenzeile 3); `get<T>` auf
+`ScriptResult` ist fertig. Danach folgt Tabellenzeile 4 (Lua-Funktionen
+aufrufen).
 
 ## Zielsatz
 
@@ -55,11 +56,30 @@ Speicher, geschützte Globals).
 - `script` nimmt nur Quelltext (`std::string_view`) und einen Chunk-Namen,
   kein `scriptFile`. Lunaris stellt dem Namen immer `=` voran. Der Name wird
   für Luau nullterminiert kopiert.
-- `Error` trägt `kind` (`compile`, `runtime`, `memory`, `state`; `type` kommt
-  mit Zeile 3), Meldung, Chunk-Name, Zeile (`std::optional<std::uint32_t>`) und Traceback
+- `Error` trägt `kind` (`compile`, `runtime`, `memory`, `state`, `type`, `range`), Meldung, Chunk-Name, Zeile (`std::optional<std::uint32_t>`) und Traceback
   ohne Lunaris-Frames. Bei Laufzeitfehlern kommen Chunk und Zeile aus
   `lua_getinfo` im Message-Handler (erste Lua-Ebene), bei Compile-Fehlern aus
   der Meldung.
+- `get<T>` auf `ScriptResult` wirft wie der Rest der Bibliothek (Regel 4), es
+  gibt kein `std::expected`. Zugelassene `T` legt das Concept `GettableValue`
+  fest: `bool`, `float`, `double`, `std::string`, `Buffer` und Ganzzahlen bis
+  64 Bit (ohne `bool` und Zeichentypen, ohne `const`/`volatile`/Referenz).
+  Luau-Typen werden nie ineinander umgewandelt (`"10"` ist keine Zahl, `0` ist
+  nicht `false`): zuerst `lua_type`, nur bei exaktem Typ wird gelesen, sonst
+  `ErrorKind::type`. Die Meldung nennt erwarteten und tatsächlichen Typ,
+  getestet wird aber nur `kind`.
+- Ganzzahlen: nur ganze, endliche Zahlen, sonst `ErrorKind::type`. Außerhalb
+  des Bereichs von `T` oder außerhalb von ±(2^53 − 1) gibt es `ErrorKind::range`,
+  auch bei `std::int64_t` und `std::uint64_t` (darüber hat ein `double` schon
+  Information verloren, 2^53 wäre mehrdeutig). `-0.0` ergibt 0. `float`
+  rundet, NaN und ±inf bleiben unverändert, ein endlicher Wert jenseits von
+  `FLT_MAX` ist `ErrorKind::range`.
+- `Buffer` ist ein eigener Typ (Kopie der Bytes, `data()`, `size()`, `span()`),
+  kein `std::vector<std::byte>`, damit ein Vektor später eine Tabelle meinen
+  kann. `std::string` behält eingebettete NUL-Bytes. Es gibt kein
+  `std::string_view`. Ein Index außerhalb des Ergebnisses bleibt
+  `std::out_of_range` (Index-Typ `std::uint32_t` wie bei `size()`), ein
+  Speichermangel beim Kopieren bleibt `std::bad_alloc` (außerhalb der VM).
 - `ScriptResult` zählt Indizes ab 0. Ein Zugriff nach dem Ende des States wirft
   eine `Error` mit `ErrorKind::state`, ein Index außerhalb von 0 bis
   `size() - 1` wirft `std::out_of_range`.
@@ -118,6 +138,7 @@ Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
 - [x] Tabellenzeile 2 (`script`, `safeScript`, `ScriptResult::size/type`) mit
       Example, Test und Doxygen-Kommentar
 - [ ] Tabellenzeilen 3–6, jede mit Example, Test und Doxygen-Kommentar
+      (Zeile 3: `get<T>` fertig, `state["x"]` offen)
 - [ ] Roundtrip-Tests: C++-Exception durch einen Luau-Frame, Luau-Fehler nach
       C++, nicht-String-Fehlerwert
 - [x] `State` hält einen gemeinsamen Kontext, ein Handle erkennt das Ende des
@@ -135,6 +156,9 @@ Keine.
 
 ## Später
 
+- `std::string_view` und Buffer-Views auf Speicher des States (gültig nur
+  bis zur Zerstörung des `ScriptResult`, fragil)
+- Exakte 64-Bit-Ganzzahlen über 2^53 (über `Buffer` oder einen eigenen Typ)
 - Metatable-Fallback für Usertypes oberhalb des Tag-Limits
 - Experimentelle Luau-Libraries `integer` und `class` (hängen an Fast-Flags)
 - Gecachte Handles für heiße Pfade

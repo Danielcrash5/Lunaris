@@ -6,8 +6,13 @@
 
 #include <lua.h>
 
+#include <cfloat>
+#include <cmath>
+#include <cstddef>
 #include <new>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace lunaris {
 namespace {
@@ -52,9 +57,12 @@ lua_State *requireOpenState(
     return state;
 }
 
+// Reads the value behind a registry reference as T, but only if it has exactly
+// the expected Luau type. Luau's own conversions (a numeric string to a number,
+// a number to a string in place) are never used.
 template <typename T, typename Converter>
 T getReferencedValue(lua_State *state, int reference, int expectedLuaType,
-                     const char *typeErrorMessage, Converter converter) {
+                     const char *expectedName, Converter converter) {
     if (lua_checkstack(state, 1) == 0) {
         throw std::bad_alloc();
     }
@@ -62,10 +70,12 @@ T getReferencedValue(lua_State *state, int reference, int expectedLuaType,
 
     // A registry reference is an ID, not a stack index. Push its value first.
     lua_getref(state, reference);
-    if (lua_type(state, -1) != expectedLuaType) {
+    const int actualLuaType = lua_type(state, -1);
+    if (actualLuaType != expectedLuaType) {
         throw Error(ErrorDetails{
             .kind = ErrorKind::type,
-            .message = typeErrorMessage});
+            .message = std::string("lunaris: expected ") + expectedName +
+                       ", got " + lua_typename(state, actualLuaType)});
     }
     return converter(state, -1);
 }
@@ -114,7 +124,7 @@ bool ScriptResult::getBool(std::uint32_t index) const {
     }
     lua_State *state = requireOpenState(m_stateContext);
     return getReferencedValue<bool>(
-        state, m_references[index], LUA_TBOOLEAN, "lunaris: value is not a boolean",
+        state, m_references[index], LUA_TBOOLEAN, "boolean",
         [](lua_State *luaState, int stackIndex) {
             return lua_toboolean(luaState, stackIndex) != 0;
         });
@@ -126,7 +136,7 @@ double ScriptResult::getDouble(std::uint32_t index) const {
     }
     lua_State *state = requireOpenState(m_stateContext);
     return getReferencedValue<double>(
-        state, m_references[index], LUA_TNUMBER, "lunaris: value is not a number",
+        state, m_references[index], LUA_TNUMBER, "number",
         [](lua_State *luaState, int stackIndex) {
             return lua_tonumber(luaState, stackIndex);
         });
@@ -138,11 +148,60 @@ std::string ScriptResult::getString(std::uint32_t index) const {
     }
     lua_State *state = requireOpenState(m_stateContext);
     return getReferencedValue<std::string>(
-        state, m_references[index], LUA_TSTRING, "lunaris: value is not a string",
+        state, m_references[index], LUA_TSTRING, "string",
         [](lua_State *luaState, int stackIndex) {
             std::size_t length = 0;
             const char *value = lua_tolstring(luaState, stackIndex, &length);
             return value == nullptr ? std::string{} : std::string(value, length);
+        });
+}
+
+float ScriptResult::getFloat(std::uint32_t index) const {
+    const double value = getDouble(index);
+    // NaN and infinity pass through. A finite value that a float cannot hold
+    // would silently become infinity, so it is an error.
+    if (std::isfinite(value) && std::fabs(value) > static_cast<double>(FLT_MAX)) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::range,
+            .message = "lunaris: the number is outside the range of float"});
+    }
+    return static_cast<float>(value);
+}
+
+double ScriptResult::getIntegral(std::uint32_t index, double lower,
+                                 double upper) const {
+    const double value = getDouble(index);
+    // NaN fails the first test, infinity the second, a fraction the third.
+    if (!std::isfinite(value) || value != std::trunc(value)) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::type,
+            .message = "lunaris: expected an integer, got a number that is "
+                       "not a whole number"});
+    }
+    if (value < lower || value > upper) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::range,
+            .message = "lunaris: the integer is outside the range of the "
+                       "requested type"});
+    }
+    return value;
+}
+
+Buffer ScriptResult::getBuffer(std::uint32_t index) const {
+    if (index >= size()) {
+        throw std::out_of_range("lunaris: ScriptResult index out of range");
+    }
+    lua_State *state = requireOpenState(m_stateContext);
+    return getReferencedValue<Buffer>(
+        state, m_references[index], LUA_TBUFFER, "buffer",
+        [](lua_State *luaState, int stackIndex) {
+            std::size_t length = 0;
+            const void *data = lua_tobuffer(luaState, stackIndex, &length);
+            if (data == nullptr || length == 0) {
+                return Buffer{};
+            }
+            const auto *first = static_cast<const std::byte *>(data);
+            return Buffer(std::vector<std::byte>(first, first + length));
         });
 }
 

@@ -20,7 +20,6 @@ concept CanGet = requires(const ScriptResult &result) { result.get<T>(0); };
 static_assert(CanGet<bool>);
 static_assert(CanGet<double>);
 static_assert(CanGet<std::string>);
-static_assert(!CanGet<int>);
 
 TEST(ScriptTest, ReturnsValuesInOrder) {
     State state;
