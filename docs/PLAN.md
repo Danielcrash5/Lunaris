@@ -167,7 +167,7 @@ Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
 - [x] `.clang-tidy` aktiv, eigener CI-Job
 - [x] Doxygen ohne Warnungen, eigener CI-Job
 - [x] `README.md`, `LICENSE`
-- [ ] Git-Tag `v0.1.0`
+- [x] Git-Tag `v0.1.0`
 
 ## Offene Entscheidungen
 
