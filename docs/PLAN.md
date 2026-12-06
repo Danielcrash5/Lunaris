@@ -80,6 +80,15 @@ Speicher, geschützte Globals).
   `std::string_view`. Ein Index außerhalb des Ergebnisses bleibt
   `std::out_of_range` (Index-Typ `std::uint32_t` wie bei `size()`), ein
   Speichermangel beim Kopieren bleibt `std::bad_alloc` (außerhalb der VM).
+- `state["x"]` gibt eine `Variable` zurück: ein Proxy für genau eine Stelle
+  (jetzt ein Global, später ein Tabellenfeld). Sie hält den Namen als
+  `std::string` und den `StateContext`, aber keinen Wert, und schlägt bei jedem
+  Zugriff roh nach (keine Metatabellen). Nicht gesetzt ist `nil`, also
+  `ErrorKind::type` bei `get<T>`. Keine Verkettung `state["a"]["b"]` vor
+  Zeile 6. Setzen: Typen von `get<T>` plus `std::string_view` und
+  `const char *`, Ganzzahlen ebenfalls nur bis ±(2^53 − 1) (`range`).
+  `Variable` ist nicht kopierbar und nicht zuweisbar, damit
+  `state["a"] = state["b"]` nicht kompiliert.
 - `ScriptResult` zählt Indizes ab 0. Ein Zugriff nach dem Ende des States wirft
   eine `Error` mit `ErrorKind::state`, ein Index außerhalb von 0 bis
   `size() - 1` wirft `std::out_of_range`.

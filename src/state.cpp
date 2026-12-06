@@ -299,6 +299,10 @@ void State::openAllLibraries() {
     openByMask(m_context->luaState(), allLibrariesMask);
 }
 
+Variable State::operator[](std::string_view name) {
+    return {m_context, std::string(name)};
+}
+
 ScriptResult State::script(std::string_view source,
                            std::string_view chunkName) {
     lua_State *state = this->luaState();

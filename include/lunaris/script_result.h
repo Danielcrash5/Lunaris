@@ -1,15 +1,12 @@
 #pragma once
 
 #include "lunaris/buffer.h"
+#include "lunaris/detail/gettable.h"
 #include "lunaris/type.h"
 
-#include <algorithm>
-#include <concepts>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -19,48 +16,7 @@ class State;
 
 namespace detail {
 class StateContext;
-
-/// The largest integer a Luau number (a double) holds without losing
-/// information: 2^53 - 1. 2^53 is excluded because 2^53 + 1 rounds to it.
-inline constexpr double maxSafeInteger = 9007199254740991.0;
-
-/// The integer types ScriptResult::get<T>() accepts: no bool, no character
-/// types, at most 64 bits wide.
-template <typename T>
-concept GettableInteger =
-    std::integral<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
-    !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> &&
-    !std::same_as<T, char16_t> && !std::same_as<T, char32_t> &&
-    sizeof(T) <= 8;
-
-/// The inclusive range of values of an integer type T that get<T>() accepts.
-struct IntegerBounds {
-    double lower; ///< Smallest accepted value.
-    double upper; ///< Largest accepted value.
-};
-
-/// Computes the bounds for T: the range of T, narrowed to +-(2^53 - 1).
-template <GettableInteger T>
-constexpr IntegerBounds integerBounds() noexcept {
-    return {
-        .lower = std::max(static_cast<double>(std::numeric_limits<T>::min()),
-                          -maxSafeInteger),
-        .upper = std::min(static_cast<double>(std::numeric_limits<T>::max()),
-                          maxSafeInteger),
-    };
-}
 } // namespace detail
-
-/// @brief The C++ types ScriptResult::get<T>() can return: `bool`, `float`,
-/// `double`, `std::string`, Buffer and the integer types of up to 64 bits
-/// (not `bool` and not the character types such as `char` or `char8_t`).
-/// Types with `const`, `volatile` or a reference are not accepted.
-template <typename T>
-concept GettableValue =
-    std::same_as<T, std::remove_cv_t<T>> &&
-    (std::same_as<T, bool> || std::same_as<T, float> ||
-     std::same_as<T, double> || std::same_as<T, std::string> ||
-     std::same_as<T, Buffer> || detail::GettableInteger<T>);
 
 /// @brief The values a script returned.
 ///
@@ -149,26 +105,37 @@ class ScriptResult {
     /// memory.
     template <GettableValue T>
     [[nodiscard]] T get(std::uint32_t index) const {
-        if constexpr (std::same_as<T, bool>) {
-            return getBool(index);
-        } else if constexpr (std::same_as<T, double>) {
-            return getDouble(index);
-        } else if constexpr (std::same_as<T, float>) {
-            return getFloat(index);
-        } else if constexpr (std::same_as<T, std::string>) {
-            return getString(index);
-        } else if constexpr (std::same_as<T, Buffer>) {
-            return getBuffer(index);
-        } else {
-            constexpr detail::IntegerBounds bounds =
-                detail::integerBounds<T>();
-            return static_cast<T>(
-                getIntegral(index, bounds.lower, bounds.upper));
-        }
+        return detail::readValue<T>(Reader{*this, index});
     }
 
   private:
     friend class ::lunaris::State;
+
+    /// Binds one index of a ScriptResult to the member functions that
+    /// detail::readValue() calls, so that the choice of function exists once.
+    struct Reader {
+        const ScriptResult &result; ///< The result to read from.
+        std::uint32_t index;        ///< The index of the value.
+
+        [[nodiscard]] bool getBool() const {
+            return result.getBool(index);
+        }
+        [[nodiscard]] double getDouble() const {
+            return result.getDouble(index);
+        }
+        [[nodiscard]] float getFloat() const {
+            return result.getFloat(index);
+        }
+        [[nodiscard]] double getIntegral(double lower, double upper) const {
+            return result.getIntegral(index, lower, upper);
+        }
+        [[nodiscard]] std::string getString() const {
+            return result.getString(index);
+        }
+        [[nodiscard]] Buffer getBuffer() const {
+            return result.getBuffer(index);
+        }
+    };
 
     [[nodiscard]] bool getBool(std::uint32_t index) const;
     [[nodiscard]] double getDouble(std::uint32_t index) const;

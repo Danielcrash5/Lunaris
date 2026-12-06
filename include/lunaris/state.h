@@ -2,6 +2,7 @@
 
 #include "lunaris/error.h"
 #include "lunaris/script_result.h"
+#include "lunaris/variable.h"
 
 #include <lua.h>
 
@@ -151,6 +152,19 @@ class State {
     /// the Luau state.
     [[nodiscard]] std::expected<ScriptResult, Error>
     safeScript(std::string_view source, std::string_view chunkName = "script");
+
+    /// @brief Gets the global variable with the given name.
+    ///
+    /// The global does not have to exist. The returned Variable looks it up
+    /// every time it is used, see Variable. Names with null bytes are allowed.
+    /// This function does not touch the Luau state, so it does not throw. A
+    /// closed State is reported when the Variable is used.
+    ///
+    /// @param name The name of the global.
+    /// @return A Variable for the global. Use it right away, for example
+    /// `state["x"] = 5`.
+    /// @throws std::bad_alloc if copying the name runs out of memory.
+    [[nodiscard]] Variable operator[](std::string_view name);
 
   private:
     /// @brief Opens the selected libraries. Does the work for openLibraries(),

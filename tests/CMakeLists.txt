@@ -9,6 +9,7 @@ add_executable(LunarisTests
     script_details.test.cpp
     script_traceback.test.cpp
     script_get.test.cpp
+    variable_contract.test.cpp
 )
 
 target_link_libraries(LunarisTests PRIVATE Lunaris::Lunaris GTest::gtest_main)
