@@ -1,6 +1,8 @@
 #pragma once
 
 #include "lunaris/detail/gettable.h"
+#include "lunaris/detail/state_context.h"
+#include "lunaris/detail/user_type.h"
 #include "lunaris/error.h"
 
 #include <lua.h>
@@ -13,11 +15,13 @@
 #include <cstring>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -38,8 +42,9 @@ class Callback {
 
 class CallbackReader {
   public:
-    CallbackReader(lua_State *state, int index) noexcept
-        : m_state(state), m_index(index) {
+    CallbackReader(lua_State *state, int index,
+                   const StateContext *stateContext = nullptr) noexcept
+        : m_state(state), m_index(index), m_stateContext(stateContext) {
     }
 
     [[nodiscard]] bool getBool() const {
@@ -98,6 +103,44 @@ class CallbackReader {
         return Buffer(std::vector<std::byte>(first, first + length));
     }
 
+    template <typename T> [[nodiscard]] T &getUserType() const {
+        if (m_stateContext == nullptr) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::state,
+                .message = "lunaris: the State of this callback is closed"});
+        }
+        const int expectedTag = m_stateContext->userTypeTag(typeid(T));
+        if (expectedTag < 0) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: this UserType is not registered"});
+        }
+        void *userdata = lua_touserdatatagged(m_state, m_index, expectedTag);
+        if (userdata == nullptr) {
+            const int actualTag = lua_userdatatag(m_state, m_index);
+            const std::string_view registeredName =
+                m_stateContext->userTypeName(actualTag);
+            std::string actualName = luaL_typename(m_state, m_index);
+            if (!registeredName.empty()) {
+                actualName = "usertype '" + std::string(registeredName) + "'";
+            }
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message =
+                    "lunaris: expected usertype '" +
+                    std::string(m_stateContext->userTypeName(expectedTag)) +
+                    "', got " + actualName});
+        }
+        auto *storage = static_cast<UserTypeStorage<T> *>(userdata);
+        if (!storage->value.has_value()) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message =
+                    "lunaris: the UserType userdata is not initialized"});
+        }
+        return *storage->value;
+    }
+
   private:
     void requireType(int expectedType, const char *expectedName) const {
         const int actualType = lua_type(m_state, m_index);
@@ -111,6 +154,7 @@ class CallbackReader {
 
     lua_State *m_state;
     int m_index;
+    const StateContext *m_stateContext;
 };
 
 template <typename Callable, typename = void> struct CallableTraits {};
@@ -166,15 +210,26 @@ struct CallbackResultTraits<std::expected<Value, Error>> {
 };
 
 template <typename Value>
+concept CallbackUserType = std::is_class_v<Value> && !GettableValue<Value> &&
+                           std::same_as<Value, std::remove_cvref_t<Value>>;
+
+template <typename Argument>
+concept CallbackUserTypeArgument =
+    std::is_lvalue_reference_v<Argument> &&
+    !std::is_volatile_v<std::remove_reference_t<Argument>> &&
+    CallbackUserType<std::remove_cvref_t<Argument>>;
+
+template <typename Value>
 concept CallbackReturnValue =
-    SettableValue<Value> &&
-    std::same_as<Value, std::remove_cvref_t<Value>>;
+    (SettableValue<Value> && std::same_as<Value, std::remove_cvref_t<Value>>) ||
+    (CallbackUserType<Value> && std::is_move_constructible_v<Value>);
 
 template <typename Value>
 concept CallbackArgumentValue =
-    GettableValue<Value> && !std::same_as<Value, Function> &&
-    !std::same_as<Value, Table> &&
-    std::same_as<Value, std::remove_cvref_t<Value>>;
+    (GettableValue<Value> && !std::same_as<Value, Function> &&
+     !std::same_as<Value, Table> &&
+     std::same_as<Value, std::remove_cvref_t<Value>>) ||
+    CallbackUserTypeArgument<Value>;
 
 template <typename Return, typename Arguments>
 struct CallbackSignatureSupported : std::false_type {};
@@ -226,7 +281,8 @@ void validateCallbackReturn(const Value &value) {
 
 template <typename Value>
     requires CallbackReturnValue<std::remove_cvref_t<Value>>
-int pushCallbackReturn(lua_State *state, const Value &value) {
+int pushCallbackReturn(lua_State *state, Value &&value,
+                       const StateContext &stateContext) {
     using T = std::remove_cvref_t<Value>;
     if constexpr (std::same_as<T, bool>) {
         lua_pushboolean(state, value);
@@ -243,14 +299,38 @@ int pushCallbackReturn(lua_State *state, const Value &value) {
         if (value.size() > 0) {
             std::memcpy(destination, value.data(), value.size());
         }
+    } else if constexpr (CallbackUserType<T>) {
+        const int tag = stateContext.userTypeTag(typeid(T));
+        if (tag < 0) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: this UserType is not registered"});
+        }
+        void *userdata =
+            lua_newuserdatatagged(state, sizeof(UserTypeStorage<T>), tag);
+        auto *storage =
+            std::construct_at(static_cast<UserTypeStorage<T> *>(userdata));
+        bool failed = false;
+        try {
+            storage->value.emplace(std::forward<Value>(value));
+        } catch (const std::exception &error) {
+            lua_pushstring(state, error.what());
+            failed = true;
+        } catch (...) {
+            lua_pushstring(state, "lunaris: UserType move constructor threw a "
+                                  "non-standard exception");
+            failed = true;
+        }
+        if (failed) {
+            lua_error(state);
+        }
     } else if constexpr (std::is_pointer_v<T> || std::is_array_v<T>) {
         lua_pushstring(state, value);
     }
     return 1;
 }
 
-template <typename Callable>
-class CallbackModel final : public Callback {
+template <typename Callable> class CallbackModel final : public Callback {
     using Traits = CallableTraits<Callable>;
     using Return = typename Traits::return_type;
     using ResultTraits = CallbackResultTraits<Return>;
@@ -258,8 +338,14 @@ class CallbackModel final : public Callback {
     using Arguments = typename Traits::arguments;
 
   public:
-    explicit CallbackModel(Callable callable)
-        : m_callable(std::move(callable)) {
+    CallbackModel(std::shared_ptr<StateContext> stateContext, Callable callable)
+        : m_stateContext(std::move(stateContext)),
+          m_callable(std::move(callable)) {
+        validateUserTypes(
+            std::make_index_sequence<std::tuple_size_v<Arguments>>{});
+        if constexpr (CallbackUserType<Value>) {
+            requireRegisteredUserType<Value>();
+        }
     }
 
     int invoke(lua_State *state) override {
@@ -334,20 +420,57 @@ class CallbackModel final : public Callback {
             if (failed) {
                 lua_error(state);
             }
-            return pushCallbackReturn(state, *result);
+            return pushCallbackReturn(state, std::move(*result),
+                                      *m_stateContext);
         }
     }
 
   private:
+    template <typename T> void requireRegisteredUserType() const {
+        if (!m_stateContext || !m_stateContext->isOpen()) {
+            throw Error(
+                ErrorDetails{.kind = ErrorKind::state,
+                             .message = "lunaris: the State is closed"});
+        }
+        if (m_stateContext->userTypeTag(typeid(T)) < 0) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: register this UserType before binding "
+                           "the callback"});
+        }
+    }
+
+    template <typename Argument> void validateUserType() const {
+        if constexpr (CallbackUserTypeArgument<Argument>) {
+            requireRegisteredUserType<std::remove_cvref_t<Argument>>();
+        }
+    }
+
+    template <std::size_t... Indices>
+    void validateUserTypes(std::index_sequence<Indices...>) const {
+        (validateUserType<std::tuple_element_t<Indices, Arguments>>(), ...);
+    }
+
     template <std::size_t... Indices>
     decltype(auto) invokeCallable(lua_State *state,
                                   std::index_sequence<Indices...>) {
         return std::invoke(
             m_callable,
-            readValue<std::tuple_element_t<Indices, Arguments>>(
-                CallbackReader{state, static_cast<int>(Indices + 1)})...);
+            readCallbackArgument<std::tuple_element_t<Indices, Arguments>>(
+                CallbackReader{state, static_cast<int>(Indices + 1),
+                               m_stateContext.get()})...);
     }
 
+    template <typename Argument>
+    static decltype(auto) readCallbackArgument(const CallbackReader &reader) {
+        if constexpr (GettableValue<Argument>) {
+            return readValue<Argument>(reader);
+        } else {
+            return reader.template getUserType<std::remove_cvref_t<Argument>>();
+        }
+    }
+
+    std::shared_ptr<StateContext> m_stateContext;
     Callable m_callable;
 };
 

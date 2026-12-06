@@ -113,8 +113,9 @@ Speicher, geschützte Globals).
   Tag-Limits wirft die Registrierung eine `Error`. In 0.3 besitzt das Userdata
   den C++-Wert direkt; der Destruktor läuft bei der Luau-GC. C++-Callbacks
   leihen `T&` oder `const T&` nur für die Dauer des Aufrufs. C++-Fabriken
-  erzeugen die von Luau verwendeten Instanzen. Methoden- und Property-Bindings
-  gehören nicht zu 0.3.
+  erzeugen die von Luau verwendeten Instanzen. Gebundene Member-Funktionen
+  arbeiten mit dem Userdata-Objekt; gebundene Member-Variablen sind in Luau als
+  les- und schreibbare Properties verfügbar.
 - Lizenz MIT. Doku: Doxygen für die API, `docs/` für Handbuch und Plan.
 
 ## Tabelle: Sol3 → Lunaris → Luau-Abweichung
@@ -130,7 +131,7 @@ Namen sind vorläufig.
 | 5 | C++-Funktionen binden | `setFunction` | `catch(...)` an der Grenze, `lua_error` erst nach dem try/catch |
 | 6 | Tabellen | `Table` | Zugriffe können Metamethoden auslösen oder an readonly scheitern |
 | 7 | Coroutinen (0.2) | `Coroutine`, `CoroutineStatus`, `ResumeResult` | `lua_newthread`, `lua_resume`, Handles dürfen nicht am Haupt-State hängen |
-| 8 | Usertypes (0.3) | | Userdata-Tags mit Destruktor, Zuordnung pro State, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
+| 8 | Usertypes (0.3) | | Userdata-Tags mit Destruktor, Zuordnung pro State, Member-Funktionen und Properties, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
 | 9 | Environments, Sandbox (0.4) | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
 | 10 | Container, `object` | | später |
 
@@ -186,11 +187,14 @@ Zeile 9 ist 0.4.
 
 ## 0.3 fertig, wenn
 
-- [ ] C++-Typen werden pro `State` registriert; Typ-Tags liegen in einer
+- [x] C++-Typen werden pro `State` registriert; Typ-Tags liegen in einer
       State-lokalen Map und `LUA_UTAG_LIMIT` ergibt eine `Error`
-- [ ] C++-Callbacks können Userdata als `T&` oder `const T&` entgegennehmen und
+- [x] C++-Callbacks können Userdata als `T&` oder `const T&` entgegennehmen und
       `T` zurückgeben; C++-Fabriken erzeugen Instanzen für Luau
-- [ ] Userdata-Lebensdauer und Destruktorverhalten sind mit Tests abgedeckt
+- [x] Userdata-Lebensdauer und Destruktorverhalten sind mit Tests abgedeckt
+- [ ] Gebundene C++-Member-Funktionen können auf Userdata aus Luau aufgerufen
+      werden
+- [ ] Gebundene C++-Member-Variablen sind in Luau les- und schreibbar
 - [ ] Beispiel, Tests und Doxygen-Kommentare
 - [ ] `project(Lunaris VERSION 0.3.0)` und Git-Tag `v0.3.0`
 

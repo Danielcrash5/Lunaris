@@ -1,7 +1,14 @@
 #pragma once
 
 #include <lua.h>
+
 #include <memory>
+#include <string>
+#include <string_view>
+#include <typeindex>
+#include <typeinfo>
+#include <unordered_map>
+#include <vector>
 
 namespace lunaris {
 class State;
@@ -46,6 +53,27 @@ class StateContext {
     /// @return True if the state is open, false otherwise.
     [[nodiscard]] bool isOpen() const noexcept;
 
+    /// @brief Registers a C++ type and assigns it a Luau userdata tag.
+    /// @param type The C++ type information.
+    /// @param name The diagnostic name of the type.
+    /// @param destructor The userdata destructor for the type.
+    /// @return The assigned userdata tag.
+    /// @throws Error if the tag limit has been reached.
+    /// @throws std::invalid_argument if the type or name is already registered
+    /// incompatibly.
+    int registerUserType(const std::type_info &type, std::string_view name,
+                         lua_Destructor destructor);
+
+    /// @brief Gets the registered tag for a C++ type.
+    /// @param type The C++ type information.
+    /// @return The tag, or -1 if the type is not registered.
+    [[nodiscard]] int userTypeTag(const std::type_info &type) const;
+
+    /// @brief Gets the diagnostic name associated with a userdata tag.
+    /// @param tag The userdata tag.
+    /// @return The registered name, or an empty view if the tag is unknown.
+    [[nodiscard]] std::string_view userTypeName(int tag) const noexcept;
+
   private:
     friend class ::lunaris::State;
 
@@ -66,6 +94,8 @@ class StateContext {
     /// @brief A unique_ptr that owns the lua_State and uses LuaDeleter to close
     /// it when destroyed.
     std::unique_ptr<lua_State, LuaDeleter> m_luaState;
+    std::vector<std::string> m_userTypeNames;
+    std::unordered_map<std::type_index, int> m_userTypeTags;
 };
 
 } // namespace lunaris::detail

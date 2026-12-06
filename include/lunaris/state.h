@@ -2,6 +2,7 @@
 
 #include "lunaris/coroutine.h"
 #include "lunaris/detail/callback.h"
+#include "lunaris/detail/user_type.h"
 #include "lunaris/error.h"
 #include "lunaris/function.h"
 #include "lunaris/script_result.h"
@@ -160,11 +161,13 @@ class State {
 
     /// @brief Registers a C++ callable as a global Luau function.
     ///
-    /// The callable takes zero or more supported values by value and returns
-    /// either `void`, one supported value, or `std::expected<Value, Error>`.
-    /// Returning `void` or `std::expected<void, Error>` produces no Luau
-    /// results. Supported arguments follow GettableValue except Function and
-    /// Table; supported results follow SettableValue.
+    /// The callable takes zero or more supported values by value, or
+    /// registered UserTypes by `T&` or `const T&`. It returns `void`, one
+    /// supported value, a registered UserType by value, or
+    /// `std::expected<Value, Error>`. Returning `void` or
+    /// `std::expected<void, Error>` produces no Luau results. Supported
+    /// non-UserType values follow GettableValue and SettableValue. UserType
+    /// references are valid only for the duration of the callback.
     ///
     /// Exceptions from the callable and errors returned by std::expected are
     /// raised as Luau errors. The resulting Error from a Function call
@@ -180,14 +183,45 @@ class State {
     /// read-only.
     /// @throws Error with ErrorKind::memory if the Luau state runs out of
     /// memory.
+    /// @throws Error with ErrorKind::type if a UserType used by the callable
+    /// has not been registered in this State.
     /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
     /// state.
     template <typename Callable>
         requires detail::CallbackCallable<std::decay_t<Callable>>
     void setFunction(std::string_view name, Callable &&callback) {
         using Model = detail::CallbackModel<std::decay_t<Callable>>;
-        setFunctionImpl(
-            name, std::make_shared<Model>(std::forward<Callable>(callback)));
+        setFunctionImpl(name, std::make_shared<Model>(
+                                  m_context, std::forward<Callable>(callback)));
+    }
+
+    /// @brief Registers a C++ type for use in Luau callbacks.
+    ///
+    /// Userdata owns a value of T and destroys it when Luau collects the
+    /// userdata. The name is used in type errors. A type is registered once
+    /// per State; registering it again with the same name has no effect.
+    ///
+    /// @tparam T A concrete, movable C++ class with a non-throwing destructor.
+    /// @param name A non-empty diagnostic name for the type.
+    /// @throws Error with ErrorKind::state if this State is closed.
+    /// @throws Error with ErrorKind::range if Luau's userdata tag limit is
+    /// reached.
+    /// @throws std::invalid_argument if the name conflicts with another
+    /// registration.
+    /// @throws std::bad_alloc if storing the registration runs out of memory.
+    template <typename T>
+        requires(std::is_class_v<T> && std::same_as<T, std::remove_cv_t<T>> &&
+                 !std::is_abstract_v<T> && std::is_move_constructible_v<T> &&
+                 std::is_nothrow_destructible_v<T>)
+    void registerUserType(std::string_view name) {
+        lua_State *state = luaState();
+        if (state == nullptr) {
+            throw Error(
+                ErrorDetails{.kind = ErrorKind::state,
+                             .message = "lunaris: the State is closed"});
+        }
+        (void)m_context->registerUserType(typeid(T), name,
+                                          detail::destroyUserType<T>);
     }
 
     /// @brief Creates a coroutine that starts by calling a Function.

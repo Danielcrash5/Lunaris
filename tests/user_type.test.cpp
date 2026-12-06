@@ -1,0 +1,189 @@
+#include <gtest/gtest.h>
+#include <lunaris/state.h>
+
+#include <lua.h>
+
+#include <cstddef>
+#include <expected>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace {
+using lunaris::Error;
+using lunaris::ErrorKind;
+using lunaris::State;
+
+struct Counter {
+    int value;
+    int *destructions;
+
+    Counter(int initialValue, int *destructionCount) noexcept
+        : value(initialValue), destructions(destructionCount) {
+    }
+
+    Counter(Counter &&other) noexcept
+        : value(other.value),
+          destructions(std::exchange(other.destructions, nullptr)) {
+    }
+
+    Counter(const Counter &) = delete;
+    Counter &operator=(const Counter &) = delete;
+    Counter &operator=(Counter &&) = delete;
+
+    ~Counter() noexcept {
+        if (destructions != nullptr) {
+            ++*destructions;
+        }
+    }
+};
+
+struct FirstType {
+    int value;
+};
+
+struct SecondType {
+    int value;
+};
+
+struct ThrowingMove {
+    int *moveCount;
+
+    explicit ThrowingMove(int *count) noexcept : moveCount(count) {
+    }
+
+    // This intentionally throwing move exercises Luau error conversion.
+    // NOLINTNEXTLINE
+    ThrowingMove(ThrowingMove &&other) : moveCount(other.moveCount) {
+        if (++*moveCount == 2) {
+            throw std::runtime_error("UserType move failed");
+        }
+    }
+
+    ThrowingMove(const ThrowingMove &) = delete;
+    ThrowingMove &operator=(const ThrowingMove &) = delete;
+    ThrowingMove &operator=(ThrowingMove &&) = delete;
+
+    ~ThrowingMove() noexcept = default;
+};
+
+template <std::size_t Index> struct LimitedType {};
+
+template <std::size_t... Indices>
+void registerLimitedTypes(State &state, std::index_sequence<Indices...>) {
+    (state.registerUserType<LimitedType<Indices>>(std::to_string(Indices)),
+     ...);
+}
+} // namespace
+
+TEST(UserTypeTest, CallbacksBorrowAndReturnOwnedUserdata) {
+    int destructions = 0;
+    State state;
+    state.registerUserType<Counter>("Counter");
+    state.setFunction("makeCounter", [&destructions](int value) {
+        return Counter(value, &destructions);
+    });
+    state.setFunction("increment", [](Counter &counter) { ++counter.value; });
+    state.setFunction("read",
+                      [](const Counter &counter) { return counter.value; });
+
+    const auto result = state.script("local counter = makeCounter(41)\n"
+                                     "increment(counter)\n"
+                                     "return read(counter)");
+
+    ASSERT_EQ(result.size(), 1U);
+    EXPECT_EQ(result.get<int>(0), 42);
+    EXPECT_EQ(destructions, 0);
+
+    (void)lua_gc(state.luaState(), LUA_GCCOLLECT, 0);
+    EXPECT_EQ(destructions, 1);
+}
+
+TEST(UserTypeTest, RequiresRegistrationBeforeBindingCallback) {
+    State state;
+
+    EXPECT_THROW(state.setFunction("read", [](const FirstType &) { return 1; }),
+                 Error);
+}
+
+TEST(UserTypeTest, ReportsMismatchedUserdataTypes) {
+    State state;
+    state.registerUserType<FirstType>("FirstType");
+    state.registerUserType<SecondType>("SecondType");
+    state.setFunction("makeSecond", [] { return SecondType{2}; });
+    state.setFunction("readFirst",
+                      [](const FirstType &value) { return value.value; });
+
+    const auto result =
+        state.safeScript("return readFirst(makeSecond())", "wrong_usertype");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().kind(), ErrorKind::runtime);
+    EXPECT_NE(
+        std::string(result.error().what())
+            .find("expected usertype 'FirstType', got usertype 'SecondType'"),
+        std::string::npos);
+}
+
+TEST(UserTypeTest, TypeRegistrationIsPerStateAndIdempotent) {
+    State first;
+    State second;
+
+    first.registerUserType<FirstType>("FirstType");
+    first.registerUserType<FirstType>("FirstType");
+
+    first.setFunction("make", [] { return FirstType{7}; });
+    first.setFunction("read",
+                      [](const FirstType &value) { return value.value; });
+
+    EXPECT_EQ(first.script("return read(make())").get<int>(0), 7);
+    EXPECT_THROW(
+        second.setFunction("read",
+                           [](const FirstType &value) { return value.value; }),
+        Error);
+    second.registerUserType<FirstType>("FirstType");
+    second.setFunction("read",
+                       [](const FirstType &value) { return value.value; });
+}
+
+TEST(UserTypeTest, RejectsConflictingNames) {
+    State state;
+    EXPECT_THROW(state.registerUserType<FirstType>(""), std::invalid_argument);
+    state.registerUserType<FirstType>("FirstType");
+
+    EXPECT_THROW(state.registerUserType<FirstType>("Alias"),
+                 std::invalid_argument);
+    EXPECT_THROW(state.registerUserType<SecondType>("FirstType"),
+                 std::invalid_argument);
+}
+
+TEST(UserTypeTest, ConvertsThrowingMoveConstructionIntoLuauError) {
+    int moveCount = 0;
+    State state;
+    state.registerUserType<ThrowingMove>("ThrowingMove");
+    state.setFunction("make",
+                      [&moveCount]() -> std::expected<ThrowingMove, Error> {
+                          return std::expected<ThrowingMove, Error>(
+                              std::in_place, &moveCount);
+                      });
+
+    const auto result = state.safeScript("make()");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().kind(), ErrorKind::runtime);
+    EXPECT_EQ(std::string(result.error().what()), "UserType move failed");
+    EXPECT_EQ(moveCount, 2);
+    (void)lua_gc(state.luaState(), LUA_GCCOLLECT, 0);
+}
+
+TEST(UserTypeTest, ReportsUserdataTagLimit) {
+    State state;
+    registerLimitedTypes(state, std::make_index_sequence<LUA_UTAG_LIMIT>{});
+
+    try {
+        state.registerUserType<FirstType>("overflow");
+        FAIL() << "State::registerUserType() exceeded LUA_UTAG_LIMIT";
+    } catch (const Error &error) {
+        EXPECT_EQ(error.kind(), ErrorKind::range);
+    }
+}
