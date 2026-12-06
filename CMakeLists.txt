@@ -39,6 +39,7 @@ add_library(Lunaris STATIC
     src/state_context.cpp
     src/error.cpp
     src/script_result.cpp
+    src/type.cpp
     src/variable.cpp
 )
 add_library(Lunaris::Lunaris ALIAS Lunaris)

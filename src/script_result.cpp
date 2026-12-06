@@ -1,7 +1,7 @@
 #include "lunaris/script_result.h"
 
-#include "lunaris/detail/state_context.h"
 #include "lunaris/detail/stack_guard.h"
+#include "lunaris/detail/state_context.h"
 #include "lunaris/error.h"
 
 #include <lua.h>
@@ -16,38 +16,8 @@
 
 namespace lunaris {
 namespace {
-// Luau's type tags depend on build options, so they are never cast to Type.
-Type toType(int luaType) {
-    switch (luaType) {
-    case LUA_TNIL:
-        return Type::nil;
-    case LUA_TBOOLEAN:
-        return Type::boolean;
-    case LUA_TLIGHTUSERDATA:
-        return Type::lightuserdata;
-    case LUA_TNUMBER:
-        return Type::number;
-    case LUA_TVECTOR:
-        return Type::vector;
-    case LUA_TSTRING:
-        return Type::string;
-    case LUA_TTABLE:
-        return Type::table;
-    case LUA_TFUNCTION:
-        return Type::function;
-    case LUA_TUSERDATA:
-        return Type::userdata;
-    case LUA_TTHREAD:
-        return Type::thread;
-    case LUA_TBUFFER:
-        return Type::buffer;
-    default:
-        throw std::logic_error("lunaris: unsupported Luau type");
-    }
-}
-
-lua_State *requireOpenState(
-    const std::shared_ptr<detail::StateContext> &stateContext) {
+lua_State *
+requireOpenState(const std::shared_ptr<detail::StateContext> &stateContext) {
     lua_State *state = stateContext ? stateContext->luaState() : nullptr;
     if (state == nullptr) {
         throw Error(ErrorDetails{
@@ -152,7 +122,8 @@ std::string ScriptResult::getString(std::uint32_t index) const {
         [](lua_State *luaState, int stackIndex) {
             std::size_t length = 0;
             const char *value = lua_tolstring(luaState, stackIndex, &length);
-            return value == nullptr ? std::string{} : std::string(value, length);
+            return value == nullptr ? std::string{}
+                                    : std::string(value, length);
         });
 }
 
@@ -160,7 +131,8 @@ float ScriptResult::getFloat(std::uint32_t index) const {
     const double value = getDouble(index);
     // NaN and infinity pass through. A finite value that a float cannot hold
     // would silently become infinity, so it is an error.
-    if (std::isfinite(value) && std::fabs(value) > static_cast<double>(FLT_MAX)) {
+    if (std::isfinite(value) &&
+        std::fabs(value) > static_cast<double>(FLT_MAX)) {
         throw Error(ErrorDetails{
             .kind = ErrorKind::range,
             .message = "lunaris: the number is outside the range of float"});

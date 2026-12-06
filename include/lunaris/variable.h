@@ -117,11 +117,7 @@ class Variable {
         } else if constexpr (std::same_as<T, Buffer>) {
             setBuffer(value);
         } else if constexpr (std::is_pointer_v<std::decay_t<T>>) {
-            const char *text = value;
-            if (text == nullptr) {
-                throwNullString();
-            }
-            setString(std::string_view(text));
+            setCString(value);
         } else {
             constexpr detail::IntegerBounds bounds = detail::integerBounds<T>();
             setIntegral(static_cast<double>(value), bounds.lower, bounds.upper);
@@ -173,14 +169,16 @@ class Variable {
     [[nodiscard]] std::string getString() const;
     [[nodiscard]] Buffer getBuffer() const;
 
+    void ensureOpen() const;
     void setBool(bool value);
     void setDouble(double value);
     /// Sets a whole number. value is checked against lower and upper.
     void setIntegral(double value, double lower, double upper);
     void setString(std::string_view value);
     void setBuffer(const Buffer &value);
-    /// Throws the Error for a null `const char *`.
-    [[noreturn]] static void throwNullString();
+    /// Sets a null-terminated string. The State is checked first, then a null
+    /// pointer is an Error with ErrorKind::type.
+    void setCString(const char *value);
 
     /// @brief The context of the State the global lives in.
     std::shared_ptr<detail::StateContext> m_stateContext;
