@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create source archive without GoogleTest
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          git archive \
+            --format=zip \
+            --prefix="Lunaris-${RELEASE_TAG}/" \
+            --output="dist/Lunaris-${RELEASE_TAG}-Source.zip" \
+            "${RELEASE_TAG}" \
+            . ':(exclude)thirdparty/googletest'
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "${RELEASE_TAG}" \
+            "dist/Lunaris-${RELEASE_TAG}-Source.zip" \
+            --verify-tag \
+            --title "Lunaris ${RELEASE_TAG}" \
+            --generate-notes

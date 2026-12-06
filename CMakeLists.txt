@@ -10,8 +10,15 @@ endif()
 
 # --- Optionen ----------------------------------------------------------------
 # Als Unterprojekt eines anderen Projekts werden Tests und Examples nicht gebaut.
-option(LUNARIS_BUILD_TESTS "Unit-Tests bauen" ${PROJECT_IS_TOP_LEVEL})
+# Source-Archive ohne GoogleTest bauen die Tests standardmäßig ebenfalls nicht.
+set(_lunaris_build_tests_default OFF)
+if(PROJECT_IS_TOP_LEVEL AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/googletest/CMakeLists.txt")
+    set(_lunaris_build_tests_default ON)
+endif()
+option(LUNARIS_BUILD_TESTS "Unit-Tests bauen" ${_lunaris_build_tests_default})
 option(LUNARIS_BUILD_EXAMPLES "Examples bauen" ${PROJECT_IS_TOP_LEVEL})
+unset(_lunaris_build_tests_default)
 
 # --- Luau ---------------------------------------------------------------------
 # Luau ruft intern cmake_minimum_required(3.10) auf. Normale Variablen werden

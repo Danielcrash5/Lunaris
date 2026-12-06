@@ -8,7 +8,6 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "LUNARIS_BUILD_TESTS": "ON",
         "LUNARIS_BUILD_EXAMPLES": "ON"
       }
     },

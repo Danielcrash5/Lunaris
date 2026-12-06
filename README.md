@@ -26,6 +26,13 @@ ctest --preset default
 
 The preset uses Ninja and a Debug build.
 
+## GitHub release source archive
+
+Pushing a `v*` tag creates a GitHub Release with a
+`Lunaris-<tag>-Source.zip` asset. The asset excludes vendored GoogleTest.
+Consequently, `LUNARIS_BUILD_TESTS` defaults to `OFF` when GoogleTest is not
+present; the library and examples can still be configured and built.
+
 ## Use in your project
 
 Add Lunaris as a subdirectory and link the target:
