@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lunaris/coroutine.h"
 #include "lunaris/detail/callback.h"
 #include "lunaris/error.h"
 #include "lunaris/function.h"
@@ -188,6 +189,22 @@ class State {
         setFunctionImpl(
             name, std::make_shared<Model>(std::forward<Callable>(callback)));
     }
+
+    /// @brief Creates a coroutine that starts by calling a Function.
+    ///
+    /// The Function must belong to this State. Resume the returned coroutine
+    /// with the initial function arguments and, after a yield, with the values
+    /// to return from `coroutine.yield()`.
+    ///
+    /// @param function The function to run in the coroutine.
+    /// @return A retained coroutine handle.
+    /// @throws Error with ErrorKind::state if this State or the Function is
+    /// closed, or if the Function belongs to another State.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    [[nodiscard]] Coroutine createCoroutine(const Function &function);
 
     /// @brief Gets the global variable with the given name.
     ///

@@ -14,6 +14,7 @@
 namespace lunaris {
 
 class State;
+class Coroutine;
 
 namespace detail {
 class StateContext;
@@ -114,6 +115,7 @@ class ScriptResult {
   private:
     friend class ::lunaris::State;
     friend class ::lunaris::Function;
+    friend class ::lunaris::Coroutine;
 
     /// Binds one index of a ScriptResult to the member functions that
     /// detail::readValue() calls, so that the choice of function exists once.

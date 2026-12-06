@@ -50,6 +50,7 @@ add_library(Lunaris STATIC
     src/variable.cpp
     src/function.cpp
     src/table.cpp
+    src/coroutine.cpp
     src/runtime_error.cpp
 )
 add_library(Lunaris::Lunaris ALIAS Lunaris)

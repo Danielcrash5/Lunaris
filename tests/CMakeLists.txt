@@ -15,6 +15,7 @@ add_executable(LunarisTests
     function.test.cpp
     set_function.test.cpp
     table.test.cpp
+    coroutine.test.cpp
 )
 
 target_link_libraries(LunarisTests PRIVATE Lunaris::Lunaris GTest::gtest_main)

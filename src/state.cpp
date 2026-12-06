@@ -98,6 +98,11 @@ int callCallback(lua_State *state) {
     return (*callback)->invoke(state);
 }
 
+int createCoroutineThread(lua_State *state) {
+    lua_newthread(state);
+    return 1;
+}
+
 int rawSetFunctionGlobal(lua_State *state) {
     const auto *name =
         static_cast<const std::string *>(lua_touserdata(state, 1));
@@ -229,6 +234,47 @@ void State::setFunctionImpl(
                 : ErrorKind::runtime;
         throw Error(ErrorDetails{.kind = kind, .message = message});
     }
+}
+
+Coroutine State::createCoroutine(const Function &function) {
+    lua_State *state = luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: the State is closed"});
+    }
+    function.ensureOpen();
+    if (function.m_stateContext != m_context) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::state,
+            .message = "lunaris: the Function belongs to another State"});
+    }
+    if (lua_checkstack(state, 2) == 0) {
+        throw std::bad_alloc();
+    }
+    [[maybe_unused]] const detail::StackGuard stackGuard(state);
+
+    lua_pushcfunction(state, createCoroutineThread, "lunaris create coroutine");
+    const int status = lua_pcall(state, 0, 1, 0);
+    if (status != LUA_OK) {
+        const std::string message = detail::errorValueMessage(state, -1);
+        const ErrorKind kind =
+            status == LUA_ERRMEM || message == outOfMemoryMessage
+                ? ErrorKind::memory
+                : ErrorKind::runtime;
+        throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
+
+    lua_State *thread = lua_tothread(state, -1);
+    if (thread == nullptr) {
+        throw std::logic_error("lunaris: failed to create a coroutine thread");
+    }
+    const int reference = lua_ref(state, -1);
+    if (lua_checkstack(thread, 1) == 0) {
+        lua_unref(state, reference);
+        throw std::bad_alloc();
+    }
+    lua_getref(thread, function.m_reference);
+    return {m_context, thread, reference};
 }
 
 ScriptResult State::script(std::string_view source,

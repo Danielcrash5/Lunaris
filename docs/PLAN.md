@@ -3,8 +3,8 @@
 Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
 Später-Liste, nicht in den Plan.
 
-**Nächster Schritt:** Coroutinen (Tabellenzeile 7, 0.2).
-Tabellenzeile 6 (`Table`) ist fertig.
+**Nächster Schritt:** Usertypes (Tabellenzeile 8, 0.3).
+Tabellenzeile 7 (`Coroutine`) ist fertig.
 
 ## Zielsatz
 
@@ -125,12 +125,12 @@ Namen sind vorläufig.
 | 4 | Lua-Funktionen aufrufen | `Function`, `safeCall` | Traceback im Message-Handler, Fehlerwerte sind nicht nur Strings |
 | 5 | C++-Funktionen binden | `setFunction` | `catch(...)` an der Grenze, `lua_error` erst nach dem try/catch |
 | 6 | Tabellen | `Table` | Zugriffe können Metamethoden auslösen oder an readonly scheitern |
-| 7 | Coroutinen (0.2) | | `lua_newthread`, `lua_resume`, Handles dürfen nicht am Haupt-State hängen |
+| 7 | Coroutinen (0.2) | `Coroutine`, `CoroutineStatus`, `ResumeResult` | `lua_newthread`, `lua_resume`, Handles dürfen nicht am Haupt-State hängen |
 | 8 | Usertypes | | Userdata-Tags mit Destruktor, Zuordnung pro State, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
 | 9 | Environments, Sandbox | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
 | 10 | Container, `object` | | später |
 
-Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
+Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, danach 8 und 9.
 
 ## Non-Goals
 
@@ -168,6 +168,15 @@ Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
 - [x] Doxygen ohne Warnungen, eigener CI-Job
 - [x] `README.md`, `LICENSE`
 - [x] Git-Tag `v0.1.0`
+
+## 0.2 fertig, wenn
+
+- [x] `State::createCoroutine` erstellt einen Coroutine-Handle für eine
+      `Function` desselben States
+- [x] `Coroutine::resume` unterstützt Startargumente, Yield/Resume-Argumente
+      und mehrere Yield-/Rückgabewerte
+- [x] Coroutine-Status, Laufzeitfehler und geschlossene States sind getestet
+- [x] Example, Tests und Doxygen-Kommentare
 
 ## Offene Entscheidungen
 
