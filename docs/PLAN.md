@@ -3,8 +3,8 @@
 Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
 Später-Liste, nicht in den Plan.
 
-**Nächster Schritt:** `setFunction` (Tabellenzeile 5), mit Example, Tests und
-Doxygen. Tabellenzeile 4 (`Function`, `call`, `safeCall`) ist fertig.
+**Nächster Schritt:** `Table` (Tabellenzeile 6), mit Example, Tests und
+Doxygen. Tabellenzeile 5 (`setFunction`) ist fertig.
 
 ## Zielsatz
 
@@ -148,8 +148,9 @@ Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
 - [x] Tabellenzeile 3 (`state["x"]`, `get<T>`) mit Example, Tests und Doxygen
 - [x] Tabellenzeile 4 (`Function`, `call`, `safeCall`) mit Example, Tests und
       Doxygen
-- [ ] Tabellenzeilen 5–6, jede mit Example, Tests und Doxygen-Kommentar
-- [ ] Roundtrip-Tests: C++-Exception durch einen Luau-Frame, Luau-Fehler nach
+- [x] Tabellenzeile 5 (`setFunction`) mit Example, Tests und Doxygen
+- [ ] Tabellenzeile 6 (`Table`) mit Example, Tests und Doxygen
+- [x] Roundtrip-Tests: C++-Exception durch einen Luau-Frame, Luau-Fehler nach
       C++, nicht-String-Fehlerwert
 - [x] `State` hält einen gemeinsamen Kontext, ein Handle erkennt das Ende des
       States

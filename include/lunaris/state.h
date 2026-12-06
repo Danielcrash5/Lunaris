@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lunaris/detail/callback.h"
 #include "lunaris/error.h"
 #include "lunaris/function.h"
 #include "lunaris/script_result.h"
@@ -14,6 +15,8 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace lunaris {
 
@@ -154,6 +157,38 @@ class State {
     [[nodiscard]] std::expected<ScriptResult, Error>
     safeScript(std::string_view source, std::string_view chunkName = "script");
 
+    /// @brief Registers a C++ callable as a global Luau function.
+    ///
+    /// The callable takes zero or more supported values by value and returns
+    /// either `void`, one supported value, or `std::expected<Value, Error>`.
+    /// Returning `void` or `std::expected<void, Error>` produces no Luau
+    /// results. Supported arguments follow GettableValue except Function;
+    /// supported results follow SettableValue.
+    ///
+    /// Exceptions from the callable and errors returned by std::expected are
+    /// raised as Luau errors. The resulting Error from a Function call
+    /// includes the Luau traceback.
+    ///
+    /// @tparam Callable A callable with a non-overloaded, non-generic
+    /// `operator()`.
+    /// @param name The global name to register. Names with null bytes are
+    /// allowed.
+    /// @param callback The C++ callable to invoke from Luau.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    /// @throws Error with ErrorKind::runtime if the globals table is
+    /// read-only.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    template <typename Callable>
+        requires detail::CallbackCallable<std::decay_t<Callable>>
+    void setFunction(std::string_view name, Callable &&callback) {
+        using Model = detail::CallbackModel<std::decay_t<Callable>>;
+        setFunctionImpl(
+            name, std::make_shared<Model>(std::forward<Callable>(callback)));
+    }
+
     /// @brief Gets the global variable with the given name.
     ///
     /// The global does not have to exist. The returned Variable looks it up
@@ -172,6 +207,12 @@ class State {
     /// so that the logic lives in the source file and not in the header.
     /// @param libraries The libraries to open, may contain duplicates.
     void openLibrariesImpl(std::span<const Library> libraries);
+
+    /// @brief Stores a callback in the Luau globals table.
+    /// @param name The global name to register.
+    /// @param callback The callback model to register.
+    void setFunctionImpl(std::string_view name,
+                         std::shared_ptr<detail::Callback> callback);
 
     std::shared_ptr<detail::StateContext> m_context;
 };

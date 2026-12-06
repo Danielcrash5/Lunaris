@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <new>
 #include <optional>
 #include <stdexcept>
@@ -83,6 +84,32 @@ void openByMask(lua_State *state, std::uint16_t mask) {
         lua_settop(state, top);
         throw;
     }
+}
+
+using CallbackHandle = std::shared_ptr<detail::Callback>;
+
+void destroyCallbackHandle(lua_State *, void *userdata) noexcept {
+    std::destroy_at(static_cast<CallbackHandle *>(userdata));
+}
+
+int callCallback(lua_State *state) {
+    const auto *callback = static_cast<const CallbackHandle *>(
+        lua_touserdata(state, lua_upvalueindex(1)));
+    return (*callback)->invoke(state);
+}
+
+int rawSetFunctionGlobal(lua_State *state) {
+    const auto *name =
+        static_cast<const std::string *>(lua_touserdata(state, 1));
+    const auto *callback =
+        static_cast<const CallbackHandle *>(lua_touserdata(state, 2));
+    lua_pushlstring(state, name->data(), name->size());
+    void *userdata = lua_newuserdatadtor(
+        state, sizeof(CallbackHandle), destroyCallbackHandle);
+    std::construct_at(static_cast<CallbackHandle *>(userdata), *callback);
+    lua_pushcclosure(state, callCallback, "lunaris callback", 1);
+    lua_rawset(state, LUA_GLOBALSINDEX);
+    return 0;
 }
 
 std::optional<std::uint32_t> compileLineNumber(std::string_view message,
@@ -172,6 +199,36 @@ void State::openAllLibraries() {
 
 Variable State::operator[](std::string_view name) {
     return {m_context, std::string(name)};
+}
+
+void State::setFunctionImpl(
+    std::string_view name, std::shared_ptr<detail::Callback> callback) {
+    lua_State *state = this->luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::state,
+            .message = "lunaris: the State is closed"});
+    }
+
+    if (lua_checkstack(state, 3) == 0) {
+        throw std::bad_alloc();
+    }
+    const std::string globalName(name);
+    [[maybe_unused]] const detail::StackGuard stackGuard(state);
+
+    lua_pushcfunction(state, rawSetFunctionGlobal,
+                      "lunaris set function global");
+    lua_pushlightuserdata(state, const_cast<std::string *>(&globalName));
+    lua_pushlightuserdata(state, &callback);
+    const int status = lua_pcall(state, 2, 0, 0);
+    if (status != LUA_OK) {
+        const std::string message = detail::errorValueMessage(state, -1);
+        const ErrorKind kind =
+            status == LUA_ERRMEM || message == "not enough memory"
+                ? ErrorKind::memory
+                : ErrorKind::runtime;
+        throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
 }
 
 ScriptResult State::script(std::string_view source,
