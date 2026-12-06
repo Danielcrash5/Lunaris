@@ -3,6 +3,7 @@
 #include "lunaris/detail/stack_guard.h"
 #include "lunaris/detail/state_context.h"
 #include "lunaris/error.h"
+#include "lunaris/function.h"
 
 #include <lua.h>
 
@@ -230,6 +231,17 @@ Buffer Variable::getBuffer() const {
             const auto *first = static_cast<const std::byte *>(data);
             return Buffer(std::vector<std::byte>(first, first + length));
         });
+}
+
+Function Variable::getFunction() const {
+    const int reference = getGlobalValue<int>(
+        m_stateContext, m_name, LUA_TFUNCTION, "function",
+        [](lua_State *state, int index) { return lua_ref(state, index); });
+    return {m_stateContext, reference};
+}
+
+Function Variable::Reader::getFunction() const {
+    return variable.getFunction();
 }
 
 void Variable::setBool(bool value) {

@@ -12,6 +12,7 @@ add_executable(LunarisTests
     variable_contract.test.cpp
     variable.test.cpp
     type.test.cpp
+    function.test.cpp
 )
 
 target_link_libraries(LunarisTests PRIVATE Lunaris::Lunaris GTest::gtest_main)

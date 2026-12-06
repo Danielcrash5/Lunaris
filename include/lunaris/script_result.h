@@ -82,6 +82,7 @@ class ScriptResult {
     /// | integer types (see below)  | number    | must be a whole number and in range |
     /// | `std::string`              | string    | all bytes, including NUL    |
     /// | Buffer                     | buffer    | a copy of the bytes         |
+    /// | Function                   | function  | a retained callable handle  |
     ///
     /// Integers: Luau numbers are doubles, so a whole number above 2^53 may
     /// already have lost information. Every integer type is therefore limited
@@ -102,7 +103,7 @@ class ScriptResult {
     /// expected and the actual type.
     /// @throws Error with ErrorKind::range if the value is out of range for T.
     /// @throws std::bad_alloc if copying a string or a Buffer runs out of
-    /// memory.
+    /// memory. Getting a Function retains a reference in the State.
     template <GettableValue T>
     [[nodiscard]] T get(std::uint32_t index) const {
         return detail::readValue<T>(Reader{*this, index});
@@ -110,6 +111,7 @@ class ScriptResult {
 
   private:
     friend class ::lunaris::State;
+    friend class ::lunaris::Function;
 
     /// Binds one index of a ScriptResult to the member functions that
     /// detail::readValue() calls, so that the choice of function exists once.
@@ -135,6 +137,7 @@ class ScriptResult {
         [[nodiscard]] Buffer getBuffer() const {
             return result.getBuffer(index);
         }
+        [[nodiscard]] Function getFunction() const;
     };
 
     [[nodiscard]] bool getBool(std::uint32_t index) const;
@@ -145,6 +148,7 @@ class ScriptResult {
                                      double upper) const;
     [[nodiscard]] std::string getString(std::uint32_t index) const;
     [[nodiscard]] Buffer getBuffer(std::uint32_t index) const;
+    [[nodiscard]] Function getFunction(std::uint32_t index) const;
 
     /// @brief Creates a ScriptResult. Only a State creates them.
     /// @param stateContext The context of the State the values live in.

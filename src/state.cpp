@@ -1,12 +1,12 @@
 #include "lunaris/state.h"
 #include "lunaris/detail/stack_guard.h"
 #include "lunaris/detail/state_context.h"
+#include "runtime_error.h"
 
 #include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <new>
 #include <optional>
 #include <stdexcept>
@@ -19,6 +19,10 @@
 
 namespace lunaris {
 namespace {
+using detail::RuntimeErrorCapture;
+using detail::errorValueMessage;
+using detail::runtimeErrorHandler;
+
 struct LibraryEntry {
     Library library;
     const char *name; // Name passed to the open function, "" for base.
@@ -81,22 +85,6 @@ void openByMask(lua_State *state, std::uint16_t mask) {
     }
 }
 
-std::string errorValueMessage(lua_State *state, int index) {
-    switch (lua_type(state, index)) {
-    case LUA_TSTRING:
-    case LUA_TNUMBER: {
-        std::size_t length = 0;
-        const char *value = lua_tolstring(state, index, &length);
-        return value == nullptr ? std::string{} : std::string(value, length);
-    }
-    case LUA_TBOOLEAN:
-        return lua_toboolean(state, index) != 0 ? "true" : "false";
-    default:
-        return std::string("error object of type ") +
-               luaL_typename(state, index);
-    }
-}
-
 std::optional<std::uint32_t> compileLineNumber(std::string_view message,
                                                std::string_view chunkName) {
     // Luau truncates displayed chunk names to LUA_IDSIZE - 1 characters.
@@ -129,125 +117,8 @@ std::optional<std::uint32_t> compileLineNumber(std::string_view message,
     return line;
 }
 
-// A traceback shows at most maxTracebackFrames frames. A longer one shows the
-// first tracebackHeadFrames, one line with tracebackMarker and the last
-// tracebackTailFrames. The limit keeps the traceback of a deep recursion (a
-// stack overflow) small, it is built while the script has already failed.
-constexpr int tracebackHeadFrames = 10;
-constexpr int tracebackTailFrames = 10;
-constexpr int maxTracebackFrames =
-    tracebackHeadFrames + 1 + tracebackTailFrames;
-constexpr std::string_view tracebackMarker = "...";
-
 // The message Luau gives when it runs out of memory.
 constexpr std::string_view outOfMemoryMessage = "not enough memory";
-
-[[nodiscard]] bool isCFrame(const lua_Debug &frame) noexcept {
-    return frame.what != nullptr && std::strcmp(frame.what, "C") == 0;
-}
-
-// Writes a frame in the format of luaL_traceback.
-void appendTracebackFrame(std::string &traceback, const lua_Debug &frame) {
-    if (frame.source != nullptr && frame.short_src != nullptr) {
-        traceback += frame.short_src;
-    }
-    if (frame.currentline > 0) {
-        traceback += ':';
-        traceback += std::to_string(frame.currentline);
-    }
-    if (frame.name != nullptr) {
-        traceback += " function ";
-        traceback += frame.name;
-    }
-    traceback += '\n';
-}
-
-// Builds the traceback like luaL_traceback does, but limited. C frames are
-// left out, as in luaL_traceback. The frames are counted first, so that the
-// full traceback is never built.
-std::string limitedTraceback(lua_State *state, int startLevel) {
-    int frameCount = 0;
-    lua_Debug frame{};
-    for (int level = startLevel; lua_getinfo(state, level, "s", &frame) != 0;
-         ++level) {
-        if (!isCFrame(frame)) {
-            ++frameCount;
-        }
-    }
-
-    const bool limited = frameCount > maxTracebackFrames;
-    std::string traceback;
-    int frameIndex = 0;
-    for (int level = startLevel; lua_getinfo(state, level, "sln", &frame) != 0;
-         ++level) {
-        if (isCFrame(frame)) {
-            continue;
-        }
-        const bool inHead = frameIndex < tracebackHeadFrames;
-        const bool inTail = frameIndex >= frameCount - tracebackTailFrames;
-        if (limited && !inHead && !inTail) {
-            if (frameIndex == tracebackHeadFrames) {
-                traceback += tracebackMarker;
-                traceback += '\n';
-            }
-        } else {
-            appendTracebackFrame(traceback, frame);
-        }
-        ++frameIndex;
-    }
-    return traceback;
-}
-
-struct RuntimeErrorCapture {
-    ErrorDetails details;
-    bool captured = false;
-};
-
-int runtimeErrorHandler(lua_State *state) {
-    auto *capture = static_cast<RuntimeErrorCapture *>(
-        lua_touserdata(state, lua_upvalueindex(1)));
-    if (capture != nullptr) {
-        // No exception may leave this function. If the details cannot be built,
-        // for example because memory is short, the error is still reported,
-        // only without them.
-        try {
-            capture->details.kind = ErrorKind::runtime;
-            capture->details.message = errorValueMessage(state, 1);
-
-            int tracebackStartLevel = 1;
-            for (int level = 1;; ++level) {
-                lua_Debug frame{};
-                if (lua_getinfo(state, level, "sl", &frame) == 0) {
-                    break;
-                }
-                if (!isCFrame(frame) && frame.what != nullptr) {
-                    if (frame.source != nullptr) {
-                        std::string_view sourceName(frame.source);
-                        if (sourceName.starts_with('=')) {
-                            sourceName.remove_prefix(1);
-                        }
-                        capture->details.chunkName.assign(sourceName);
-                    }
-                    if (frame.currentline > 0) {
-                        capture->details.lineNumber =
-                            static_cast<std::uint32_t>(frame.currentline);
-                    }
-                    tracebackStartLevel = level;
-                    break;
-                }
-            }
-
-            capture->details.traceback =
-                limitedTraceback(state, tracebackStartLevel);
-            capture->captured = true;
-        } catch (...) {
-            capture->captured = false;
-        }
-    }
-
-    lua_pushvalue(state, 1);
-    return 1;
-}
 } // namespace
 
 State::State() : m_context(std::make_shared<detail::StateContext>()) {

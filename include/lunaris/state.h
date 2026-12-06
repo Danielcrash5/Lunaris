@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lunaris/error.h"
+#include "lunaris/function.h"
 #include "lunaris/script_result.h"
 #include "lunaris/variable.h"
 

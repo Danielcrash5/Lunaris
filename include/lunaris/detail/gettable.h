@@ -12,6 +12,8 @@
 
 namespace lunaris {
 
+class Function;
+
 namespace detail {
 
 /// The largest integer a Luau number (a double) holds without losing
@@ -46,22 +48,25 @@ constexpr IntegerBounds integerBounds() noexcept {
 } // namespace detail
 
 /// @brief The C++ types that get<T>() of ScriptResult and Variable can return:
-/// `bool`, `float`, `double`, `std::string`, Buffer and the integer types of up
-/// to 64 bits (not `bool` and not the character types such as `char` or
-/// `char8_t`). Types with `const`, `volatile` or a reference are not accepted.
+/// `bool`, `float`, `double`, `std::string`, Buffer, Function and the integer
+/// types of up to 64 bits (not `bool` and not the character types such as
+/// `char` or `char8_t`). Types with `const`, `volatile` or a reference are not
+/// accepted.
 template <typename T>
 concept GettableValue =
     std::same_as<T, std::remove_cv_t<T>> &&
     (std::same_as<T, bool> || std::same_as<T, float> ||
      std::same_as<T, double> || std::same_as<T, std::string> ||
-     std::same_as<T, Buffer> || detail::GettableInteger<T>);
+     std::same_as<T, Buffer> || std::same_as<T, Function> ||
+     detail::GettableInteger<T>);
 
-/// @brief The C++ types that can be assigned to a Variable: everything in
-/// GettableValue plus `std::string_view` and `const char *` (also a string
-/// literal or `char *`).
+/// @brief The C++ types that can be assigned to a Variable: all GettableValue
+/// types except Function, plus `std::string_view` and `const char *` (also a
+/// string literal or `char *`).
 template <typename T>
 concept SettableValue =
-    GettableValue<T> || std::same_as<T, std::string_view> ||
+    (GettableValue<T> && !std::same_as<T, Function>) ||
+    std::same_as<T, std::string_view> ||
     std::same_as<std::decay_t<T>, const char *> ||
     std::same_as<std::decay_t<T>, char *>;
 
@@ -83,6 +88,8 @@ template <GettableValue T, typename Source>
         return source.getString();
     } else if constexpr (std::same_as<T, Buffer>) {
         return source.getBuffer();
+    } else if constexpr (std::same_as<T, Function>) {
+        return source.getFunction();
     } else {
         constexpr IntegerBounds bounds = integerBounds<T>();
         return static_cast<T>(source.getIntegral(bounds.lower, bounds.upper));

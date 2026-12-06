@@ -3,9 +3,8 @@
 Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
 Später-Liste, nicht in den Plan.
 
-**Nächster Schritt:** `state["x"]` (Tabellenzeile 3); `get<T>` auf
-`ScriptResult` ist fertig. Danach folgt Tabellenzeile 4 (Lua-Funktionen
-aufrufen).
+**Nächster Schritt:** `setFunction` (Tabellenzeile 5), mit Example, Tests und
+Doxygen. Tabellenzeile 4 (`Function`, `call`, `safeCall`) ist fertig.
 
 ## Zielsatz
 
@@ -146,8 +145,10 @@ Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
 - [x] `Error` (`kind`, Meldung, Chunk, Zeile, Traceback) mit Tests
 - [x] Tabellenzeile 2 (`script`, `safeScript`, `ScriptResult::size/type`) mit
       Example, Test und Doxygen-Kommentar
-- [ ] Tabellenzeilen 3–6, jede mit Example, Test und Doxygen-Kommentar
-      (Zeile 3: `get<T>` fertig, `state["x"]` offen)
+- [x] Tabellenzeile 3 (`state["x"]`, `get<T>`) mit Example, Tests und Doxygen
+- [x] Tabellenzeile 4 (`Function`, `call`, `safeCall`) mit Example, Tests und
+      Doxygen
+- [ ] Tabellenzeilen 5–6, jede mit Example, Tests und Doxygen-Kommentar
 - [ ] Roundtrip-Tests: C++-Exception durch einen Luau-Frame, Luau-Fehler nach
       C++, nicht-String-Fehlerwert
 - [x] `State` hält einen gemeinsamen Kontext, ein Handle erkennt das Ende des

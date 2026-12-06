@@ -64,9 +64,9 @@ class Variable {
 
     /// @brief Gets the value of the global as the requested C++ type.
     ///
-    /// The rules for the conversion are the same as for ScriptResult::get().
-    /// A global that is not set is `nil` and therefore an Error with
-    /// ErrorKind::type, for every T.
+    /// The rules for values are the same as for ScriptResult::get(). A global
+    /// that is not set is `nil` and therefore an Error with ErrorKind::type.
+    /// get<Function>() retains a callable handle to the current function.
     ///
     /// @tparam T The type to return, see GettableValue.
     /// @return The value of the global.
@@ -151,6 +151,7 @@ class Variable {
         [[nodiscard]] Buffer getBuffer() const {
             return variable.getBuffer();
         }
+        [[nodiscard]] Function getFunction() const;
     };
 
     /// @brief Creates a Variable. Only a State creates them.
@@ -168,6 +169,7 @@ class Variable {
     [[nodiscard]] double getIntegral(double lower, double upper) const;
     [[nodiscard]] std::string getString() const;
     [[nodiscard]] Buffer getBuffer() const;
+    [[nodiscard]] Function getFunction() const;
 
     void ensureOpen() const;
     void setBool(bool value);

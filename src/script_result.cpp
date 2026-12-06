@@ -3,6 +3,7 @@
 #include "lunaris/detail/stack_guard.h"
 #include "lunaris/detail/state_context.h"
 #include "lunaris/error.h"
+#include "lunaris/function.h"
 
 #include <lua.h>
 
@@ -175,6 +176,23 @@ Buffer ScriptResult::getBuffer(std::uint32_t index) const {
             const auto *first = static_cast<const std::byte *>(data);
             return Buffer(std::vector<std::byte>(first, first + length));
         });
+}
+
+Function ScriptResult::getFunction(std::uint32_t index) const {
+    if (index >= size()) {
+        throw std::out_of_range("lunaris: ScriptResult index out of range");
+    }
+    lua_State *state = requireOpenState(m_stateContext);
+    const int reference = getReferencedValue<int>(
+        state, m_references[index], LUA_TFUNCTION, "function",
+        [](lua_State *luaState, int stackIndex) {
+            return lua_ref(luaState, stackIndex);
+        });
+    return {m_stateContext, reference};
+}
+
+Function ScriptResult::Reader::getFunction() const {
+    return result.getFunction(index);
 }
 
 void ScriptResult::release() noexcept {
