@@ -173,6 +173,7 @@ concept CallbackReturnValue =
 template <typename Value>
 concept CallbackArgumentValue =
     GettableValue<Value> && !std::same_as<Value, Function> &&
+    !std::same_as<Value, Table> &&
     std::same_as<Value, std::remove_cvref_t<Value>>;
 
 template <typename Return, typename Arguments>

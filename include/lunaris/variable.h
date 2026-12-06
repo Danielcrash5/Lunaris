@@ -2,6 +2,7 @@
 
 #include "lunaris/buffer.h"
 #include "lunaris/detail/gettable.h"
+#include "lunaris/table.h"
 #include "lunaris/type.h"
 
 #include <cstdint>
@@ -25,6 +26,7 @@ class StateContext;
 /// every time, so get() always returns what the State contains now, and
 /// assigning a value sets the global. Access is raw: metatables of the globals
 /// table are ignored, so no script code runs because of a Variable.
+/// get<Table>() retains a handle to the current table value.
 ///
 /// A Variable shares the context of its State. It becomes invalid when that
 /// State is closed: every function except the destructor then throws an Error
@@ -66,7 +68,7 @@ class Variable {
     ///
     /// The rules for values are the same as for ScriptResult::get(). A global
     /// that is not set is `nil` and therefore an Error with ErrorKind::type.
-    /// get<Function>() retains a callable handle to the current function.
+    /// get<Function>() and get<Table>() retain handles to the current values.
     ///
     /// @tparam T The type to return, see GettableValue.
     /// @return The value of the global.
@@ -152,6 +154,9 @@ class Variable {
             return variable.getBuffer();
         }
         [[nodiscard]] Function getFunction() const;
+        [[nodiscard]] Table getTable() const {
+            return variable.getTable();
+        }
     };
 
     /// @brief Creates a Variable. Only a State creates them.
@@ -170,6 +175,7 @@ class Variable {
     [[nodiscard]] std::string getString() const;
     [[nodiscard]] Buffer getBuffer() const;
     [[nodiscard]] Function getFunction() const;
+    [[nodiscard]] Table getTable() const;
 
     void ensureOpen() const;
     void setBool(bool value);

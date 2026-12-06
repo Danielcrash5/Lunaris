@@ -162,8 +162,8 @@ class State {
     /// The callable takes zero or more supported values by value and returns
     /// either `void`, one supported value, or `std::expected<Value, Error>`.
     /// Returning `void` or `std::expected<void, Error>` produces no Luau
-    /// results. Supported arguments follow GettableValue except Function;
-    /// supported results follow SettableValue.
+    /// results. Supported arguments follow GettableValue except Function and
+    /// Table; supported results follow SettableValue.
     ///
     /// Exceptions from the callable and errors returned by std::expected are
     /// raised as Luau errors. The resulting Error from a Function call

@@ -3,8 +3,8 @@
 Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
 Später-Liste, nicht in den Plan.
 
-**Nächster Schritt:** `Table` (Tabellenzeile 6), mit Example, Tests und
-Doxygen. Tabellenzeile 5 (`setFunction`) ist fertig.
+**Nächster Schritt:** Coroutinen (Tabellenzeile 7, 0.2).
+Tabellenzeile 6 (`Table`) ist fertig.
 
 ## Zielsatz
 
@@ -61,8 +61,9 @@ Speicher, geschützte Globals).
   der Meldung.
 - `get<T>` auf `ScriptResult` wirft wie der Rest der Bibliothek (Regel 4), es
   gibt kein `std::expected`. Zugelassene `T` legt das Concept `GettableValue`
-  fest: `bool`, `float`, `double`, `std::string`, `Buffer` und Ganzzahlen bis
-  64 Bit (ohne `bool` und Zeichentypen, ohne `const`/`volatile`/Referenz).
+  fest: `bool`, `float`, `double`, `std::string`, `Buffer`, `Function`, `Table`
+  und Ganzzahlen bis 64 Bit (ohne `bool` und Zeichentypen, ohne
+  `const`/`volatile`/Referenz).
   Luau-Typen werden nie ineinander umgewandelt (`"10"` ist keine Zahl, `0` ist
   nicht `false`): zuerst `lua_type`, nur bei exaktem Typ wird gelesen, sonst
   `ErrorKind::type`. Die Meldung nennt erwarteten und tatsächlichen Typ,
@@ -80,14 +81,21 @@ Speicher, geschützte Globals).
   `std::out_of_range` (Index-Typ `std::uint32_t` wie bei `size()`), ein
   Speichermangel beim Kopieren bleibt `std::bad_alloc` (außerhalb der VM).
 - `state["x"]` gibt eine `Variable` zurück: ein Proxy für genau eine Stelle
-  (jetzt ein Global, später ein Tabellenfeld). Sie hält den Namen als
+  (ein Global). Sie hält den Namen als
   `std::string` und den `StateContext`, aber keinen Wert, und schlägt bei jedem
   Zugriff roh nach (keine Metatabellen). Nicht gesetzt ist `nil`, also
-  `ErrorKind::type` bei `get<T>`. Keine Verkettung `state["a"]["b"]` vor
-  Zeile 6. Setzen: Typen von `get<T>` plus `std::string_view` und
-  `const char *`, Ganzzahlen ebenfalls nur bis ±(2^53 − 1) (`range`).
+  `ErrorKind::type` bei `get<T>`. Tabellen werden mit
+  `state["a"].get<Table>()` geöffnet, nicht direkt mit `state["a"]["b"]`.
+  Setzen: Typen von `get<T>` plus `std::string_view` und `const char *`,
+  Ganzzahlen ebenfalls nur bis ±(2^53 − 1) (`range`).
   `Variable` ist nicht kopierbar und nicht zuweisbar, damit
   `state["a"] = state["b"]` nicht kompiliert.
+- `Variable::get<Table>()` und `ScriptResult::get<Table>()` liefern einen
+  Registry-Handle. `Table::operator[]` gibt einen `TableField`-Proxy zurück.
+  Feldzugriffe verwenden Luau-Metamethoden; Schreibzugriffe auf read-only
+  Tabellen oder fehlernde Metamethoden ergeben `ErrorKind::runtime`. Schlüssel
+  sind Strings, Booleans und Zahlen; Ganzzahlen bleiben auf ±(2^53 − 1)
+  begrenzt. Ein Feld-Proxy hält den Tabellen-Handle am Leben.
 - `ScriptResult` zählt Indizes ab 0. Ein Zugriff nach dem Ende des States wirft
   eine `Error` mit `ErrorKind::state`, ein Index außerhalb von 0 bis
   `size() - 1` wirft `std::out_of_range`.
@@ -149,7 +157,7 @@ Reihenfolge: Zeilen 1–6 sind 0.1, danach 7, 8, 9.
 - [x] Tabellenzeile 4 (`Function`, `call`, `safeCall`) mit Example, Tests und
       Doxygen
 - [x] Tabellenzeile 5 (`setFunction`) mit Example, Tests und Doxygen
-- [ ] Tabellenzeile 6 (`Table`) mit Example, Tests und Doxygen
+- [x] Tabellenzeile 6 (`Table`) mit Example, Tests und Doxygen
 - [x] Roundtrip-Tests: C++-Exception durch einen Luau-Frame, Luau-Fehler nach
       C++, nicht-String-Fehlerwert
 - [x] `State` hält einen gemeinsamen Kontext, ein Handle erkennt das Ende des

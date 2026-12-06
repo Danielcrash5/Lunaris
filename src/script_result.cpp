@@ -191,6 +191,19 @@ Function ScriptResult::getFunction(std::uint32_t index) const {
     return {m_stateContext, reference};
 }
 
+Table ScriptResult::getTable(std::uint32_t index) const {
+    if (index >= size()) {
+        throw std::out_of_range("lunaris: ScriptResult index out of range");
+    }
+    lua_State *state = requireOpenState(m_stateContext);
+    const int reference = getReferencedValue<int>(
+        state, m_references[index], LUA_TTABLE, "table",
+        [](lua_State *luaState, int stackIndex) {
+            return lua_ref(luaState, stackIndex);
+        });
+    return {m_stateContext, reference};
+}
+
 Function ScriptResult::Reader::getFunction() const {
     return result.getFunction(index);
 }

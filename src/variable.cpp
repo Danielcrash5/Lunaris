@@ -240,6 +240,13 @@ Function Variable::getFunction() const {
     return {m_stateContext, reference};
 }
 
+Table Variable::getTable() const {
+    const int reference = getGlobalValue<int>(
+        m_stateContext, m_name, LUA_TTABLE, "table",
+        [](lua_State *state, int index) { return lua_ref(state, index); });
+    return {m_stateContext, reference};
+}
+
 Function Variable::Reader::getFunction() const {
     return variable.getFunction();
 }

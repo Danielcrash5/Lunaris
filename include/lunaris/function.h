@@ -16,6 +16,8 @@
 
 namespace lunaris {
 
+class TableField;
+
 namespace detail {
 class StateContext;
 } // namespace detail
@@ -101,6 +103,7 @@ class Function {
   private:
     friend class ScriptResult;
     friend class Variable;
+    friend class TableField;
 
     enum class ArgumentKind : std::uint8_t {
         boolean,
