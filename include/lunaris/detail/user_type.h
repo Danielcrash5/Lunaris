@@ -7,6 +7,11 @@
 
 namespace lunaris::detail {
 
+inline constexpr const char *userTypeMethodsKey = "__lunaris_methods";
+inline constexpr const char *userTypePropertiesKey = "__lunaris_properties";
+inline constexpr int userTypePropertyGetterIndex = 1;
+inline constexpr int userTypePropertySetterIndex = 2;
+
 template <typename T> struct UserTypeStorage {
     std::optional<T> value;
 };

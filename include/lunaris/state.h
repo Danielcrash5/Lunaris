@@ -18,9 +18,12 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 
 namespace lunaris {
+
+template <typename T> class UserTypeBuilder;
 
 namespace detail {
 class StateContext;
@@ -203,6 +206,7 @@ class State {
     ///
     /// @tparam T A concrete, movable C++ class with a non-throwing destructor.
     /// @param name A non-empty diagnostic name for the type.
+    /// @return A builder for binding member functions and properties.
     /// @throws Error with ErrorKind::state if this State is closed.
     /// @throws Error with ErrorKind::range if Luau's userdata tag limit is
     /// reached.
@@ -213,7 +217,7 @@ class State {
         requires(std::is_class_v<T> && std::same_as<T, std::remove_cv_t<T>> &&
                  !std::is_abstract_v<T> && std::is_move_constructible_v<T> &&
                  std::is_nothrow_destructible_v<T>)
-    void registerUserType(std::string_view name) {
+    UserTypeBuilder<T> registerUserType(std::string_view name) {
         lua_State *state = luaState();
         if (state == nullptr) {
             throw Error(
@@ -222,6 +226,7 @@ class State {
         }
         (void)m_context->registerUserType(typeid(T), name,
                                           detail::destroyUserType<T>);
+        return UserTypeBuilder<T>(*this);
     }
 
     /// @brief Creates a coroutine that starts by calling a Function.
@@ -254,6 +259,8 @@ class State {
     [[nodiscard]] Variable operator[](std::string_view name);
 
   private:
+    template <typename> friend class UserTypeBuilder;
+
     /// @brief Opens the selected libraries. Does the work for openLibraries(),
     /// so that the logic lives in the source file and not in the header.
     /// @param libraries The libraries to open, may contain duplicates.
@@ -265,6 +272,115 @@ class State {
     void setFunctionImpl(std::string_view name,
                          std::shared_ptr<detail::Callback> callback);
 
+    /// @brief Gets the registered UserType tag or throws a binding error.
+    template <typename T> [[nodiscard]] int requireUserTypeTag() const {
+        if (!m_context || !m_context->isOpen()) {
+            throw Error(
+                ErrorDetails{.kind = ErrorKind::state,
+                             .message = "lunaris: the State is closed"});
+        }
+        const int tag = m_context->userTypeTag(typeid(T));
+        if (tag < 0) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: register this UserType before binding "
+                           "its members"});
+        }
+        return tag;
+    }
+
+    /// @brief Installs a method callback into a UserType metatable.
+    void setUserTypeMethodImpl(int tag, std::string_view name,
+                               std::shared_ptr<detail::Callback> callback);
+
+    /// @brief Installs a property getter and setter into a UserType metatable.
+    void setUserTypePropertyImpl(int tag, std::string_view name,
+                                 std::shared_ptr<detail::Callback> getter,
+                                 std::shared_ptr<detail::Callback> setter);
+
     std::shared_ptr<detail::StateContext> m_context;
 };
+
+/// @brief Configures member bindings for a registered UserType.
+///
+/// The builder is returned by State::registerUserType(). Chain method() and
+/// property() calls while the State remains alive.
+template <typename T> class UserTypeBuilder {
+  public:
+    /// @brief Binds a C++ member function, callable from Luau as
+    /// `value:name(...)`.
+    ///
+    /// Arguments and results use the same supported types as
+    /// State::setFunction. C++ exceptions are raised as Luau errors.
+    ///
+    /// @tparam MemberFunction A non-overloaded member function pointer of T or
+    /// one of its base classes.
+    /// @param name The method name in Luau. Names with null bytes are allowed.
+    /// @param member The C++ member function to invoke.
+    /// @return This builder, for chaining.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::invalid_argument if the name is already bound to a method
+    /// or property on T.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    template <typename MemberFunction>
+        requires detail::CallbackCallable<
+            detail::UserTypeMethodAdapter<T, MemberFunction>>
+    UserTypeBuilder &method(std::string_view name, MemberFunction member) {
+        const int tag = m_state->template requireUserTypeTag<T>();
+        using Adapter = detail::UserTypeMethodAdapter<T, MemberFunction>;
+        using Model = detail::CallbackModel<Adapter>;
+        auto callback =
+            std::make_shared<Model>(m_state->m_context, Adapter{member});
+        m_state->setUserTypeMethodImpl(tag, name, std::move(callback));
+        return *this;
+    }
+
+    /// @brief Binds a C++ data member as a readable and writable Luau
+    /// property.
+    ///
+    /// The property value must be supported as both a callback argument and a
+    /// callback result. Exceptions while reading or writing it become Luau
+    /// errors.
+    ///
+    /// @tparam Member The C++ type of the data member.
+    /// @param name The property name in Luau. Names with null bytes are
+    /// allowed.
+    /// @param member The data member pointer.
+    /// @return This builder, for chaining.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::invalid_argument if the name is already bound to a method
+    /// or property on T.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    template <typename Member>
+        requires detail::UserTypePropertyValue<T, Member>
+    UserTypeBuilder &property(std::string_view name, Member T::*member) {
+        const int tag = m_state->template requireUserTypeTag<T>();
+        using Getter = detail::UserTypePropertyGetter<T, Member>;
+        using Setter = detail::UserTypePropertySetter<T, Member>;
+        using GetterModel = detail::CallbackModel<Getter>;
+        using SetterModel = detail::CallbackModel<Setter>;
+        auto getter =
+            std::make_shared<GetterModel>(m_state->m_context, Getter{member});
+        auto setter =
+            std::make_shared<SetterModel>(m_state->m_context, Setter{member});
+        m_state->setUserTypePropertyImpl(tag, name, std::move(getter),
+                                         std::move(setter));
+        return *this;
+    }
+
+  private:
+    friend class State;
+
+    explicit UserTypeBuilder(State &state) noexcept : m_state(&state) {
+    }
+
+    State *m_state;
+};
+
 } // namespace lunaris

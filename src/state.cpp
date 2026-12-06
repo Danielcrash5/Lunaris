@@ -20,8 +20,8 @@
 
 namespace lunaris {
 namespace {
-using detail::RuntimeErrorCapture;
 using detail::errorValueMessage;
+using detail::RuntimeErrorCapture;
 using detail::runtimeErrorHandler;
 
 struct LibraryEntry {
@@ -86,18 +86,6 @@ void openByMask(lua_State *state, std::uint16_t mask) {
     }
 }
 
-using CallbackHandle = std::shared_ptr<detail::Callback>;
-
-void destroyCallbackHandle(lua_State *, void *userdata) noexcept {
-    std::destroy_at(static_cast<CallbackHandle *>(userdata));
-}
-
-int callCallback(lua_State *state) {
-    const auto *callback = static_cast<const CallbackHandle *>(
-        lua_touserdata(state, lua_upvalueindex(1)));
-    return (*callback)->invoke(state);
-}
-
 int createCoroutineThread(lua_State *state) {
     lua_newthread(state);
     return 1;
@@ -107,14 +95,80 @@ int rawSetFunctionGlobal(lua_State *state) {
     const auto *name =
         static_cast<const std::string *>(lua_touserdata(state, 1));
     const auto *callback =
-        static_cast<const CallbackHandle *>(lua_touserdata(state, 2));
+        static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 2));
     lua_pushlstring(state, name->data(), name->size());
-    void *userdata = lua_newuserdatadtor(
-        state, sizeof(CallbackHandle), destroyCallbackHandle);
-    std::construct_at(static_cast<CallbackHandle *>(userdata), *callback);
-    lua_pushcclosure(state, callCallback, "lunaris callback", 1);
+    detail::pushCallbackClosure(state, *callback);
     lua_rawset(state, LUA_GLOBALSINDEX);
     return 0;
+}
+
+bool userTypeMemberExists(lua_State *state, int tag, const std::string &name) {
+    const int top = lua_gettop(state);
+    lua_getuserdatametatable(state, tag);
+    const int metatable = lua_gettop(state);
+
+    lua_rawgetfield(state, metatable, detail::userTypeMethodsKey);
+    lua_pushlstring(state, name.data(), name.size());
+    lua_rawget(state, -2);
+    const bool isMethod = !lua_isnil(state, -1);
+    lua_settop(state, top);
+    if (isMethod) {
+        return true;
+    }
+
+    lua_getuserdatametatable(state, tag);
+    lua_rawgetfield(state, -1, detail::userTypePropertiesKey);
+    lua_pushlstring(state, name.data(), name.size());
+    lua_rawget(state, -2);
+    const bool isProperty = !lua_isnil(state, -1);
+    lua_settop(state, top);
+    return isProperty;
+}
+
+int rawSetUserTypeMethod(lua_State *state) {
+    const int tag = static_cast<int>(lua_tointeger(state, 1));
+    const auto *name =
+        static_cast<const std::string *>(lua_touserdata(state, 2));
+    const auto *callback =
+        static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 3));
+    if (userTypeMemberExists(state, tag, *name)) {
+        lua_pushboolean(state, true);
+        return 1;
+    }
+
+    lua_getuserdatametatable(state, tag);
+    lua_rawgetfield(state, -1, detail::userTypeMethodsKey);
+    lua_pushlstring(state, name->data(), name->size());
+    detail::pushCallbackClosure(state, *callback);
+    lua_rawset(state, -3);
+    lua_pushboolean(state, false);
+    return 1;
+}
+
+int rawSetUserTypeProperty(lua_State *state) {
+    const int tag = static_cast<int>(lua_tointeger(state, 1));
+    const auto *name =
+        static_cast<const std::string *>(lua_touserdata(state, 2));
+    const auto *getter =
+        static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 3));
+    const auto *setter =
+        static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 4));
+    if (userTypeMemberExists(state, tag, *name)) {
+        lua_pushboolean(state, true);
+        return 1;
+    }
+
+    lua_getuserdatametatable(state, tag);
+    lua_rawgetfield(state, -1, detail::userTypePropertiesKey);
+    lua_pushlstring(state, name->data(), name->size());
+    lua_createtable(state, 0, 2);
+    detail::pushCallbackClosure(state, *getter);
+    lua_rawseti(state, -2, detail::userTypePropertyGetterIndex);
+    detail::pushCallbackClosure(state, *setter);
+    lua_rawseti(state, -2, detail::userTypePropertySetterIndex);
+    lua_rawset(state, -3);
+    lua_pushboolean(state, false);
+    return 1;
 }
 
 std::optional<std::uint32_t> compileLineNumber(std::string_view message,
@@ -206,13 +260,12 @@ Variable State::operator[](std::string_view name) {
     return {m_context, std::string(name)};
 }
 
-void State::setFunctionImpl(
-    std::string_view name, std::shared_ptr<detail::Callback> callback) {
+void State::setFunctionImpl(std::string_view name,
+                            std::shared_ptr<detail::Callback> callback) {
     lua_State *state = this->luaState();
     if (state == nullptr) {
-        throw Error(ErrorDetails{
-            .kind = ErrorKind::state,
-            .message = "lunaris: the State is closed"});
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: the State is closed"});
     }
 
     if (lua_checkstack(state, 3) == 0) {
@@ -233,6 +286,74 @@ void State::setFunctionImpl(
                 ? ErrorKind::memory
                 : ErrorKind::runtime;
         throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
+}
+
+void State::setUserTypeMethodImpl(int tag, std::string_view name,
+                                  std::shared_ptr<detail::Callback> callback) {
+    lua_State *state = luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: the State is closed"});
+    }
+    if (lua_checkstack(state, 5) == 0) {
+        throw std::bad_alloc();
+    }
+    const std::string memberName(name);
+    [[maybe_unused]] const detail::StackGuard stackGuard(state);
+
+    lua_pushcfunction(state, rawSetUserTypeMethod,
+                      "lunaris set UserType method");
+    lua_pushinteger(state, tag);
+    lua_pushlightuserdata(state, const_cast<std::string *>(&memberName));
+    lua_pushlightuserdata(state, &callback);
+    const int status = lua_pcall(state, 3, 1, 0);
+    if (status != LUA_OK) {
+        const std::string message = detail::errorValueMessage(state, -1);
+        const ErrorKind kind =
+            status == LUA_ERRMEM || message == outOfMemoryMessage
+                ? ErrorKind::memory
+                : ErrorKind::runtime;
+        throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
+    if (lua_toboolean(state, -1) != 0) {
+        throw std::invalid_argument(
+            "lunaris: this UserType member name is already bound");
+    }
+}
+
+void State::setUserTypePropertyImpl(int tag, std::string_view name,
+                                    std::shared_ptr<detail::Callback> getter,
+                                    std::shared_ptr<detail::Callback> setter) {
+    lua_State *state = luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: the State is closed"});
+    }
+    if (lua_checkstack(state, 6) == 0) {
+        throw std::bad_alloc();
+    }
+    const std::string memberName(name);
+    [[maybe_unused]] const detail::StackGuard stackGuard(state);
+
+    lua_pushcfunction(state, rawSetUserTypeProperty,
+                      "lunaris set UserType property");
+    lua_pushinteger(state, tag);
+    lua_pushlightuserdata(state, const_cast<std::string *>(&memberName));
+    lua_pushlightuserdata(state, &getter);
+    lua_pushlightuserdata(state, &setter);
+    const int status = lua_pcall(state, 4, 1, 0);
+    if (status != LUA_OK) {
+        const std::string message = detail::errorValueMessage(state, -1);
+        const ErrorKind kind =
+            status == LUA_ERRMEM || message == outOfMemoryMessage
+                ? ErrorKind::memory
+                : ErrorKind::runtime;
+        throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
+    if (lua_toboolean(state, -1) != 0) {
+        throw std::invalid_argument(
+            "lunaris: this UserType member name is already bound");
     }
 }
 

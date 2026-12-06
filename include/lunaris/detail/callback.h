@@ -40,6 +40,26 @@ class Callback {
     virtual int invoke(lua_State *state) = 0;
 };
 
+using CallbackHandle = std::shared_ptr<Callback>;
+
+inline void destroyCallbackHandle(lua_State *, void *userdata) noexcept {
+    std::destroy_at(static_cast<CallbackHandle *>(userdata));
+}
+
+inline int callCallback(lua_State *state) {
+    const auto *callback = static_cast<const CallbackHandle *>(
+        lua_touserdata(state, lua_upvalueindex(1)));
+    return (*callback)->invoke(state);
+}
+
+inline void pushCallbackClosure(lua_State *state,
+                                const CallbackHandle &callback) {
+    void *userdata = lua_newuserdatadtor(state, sizeof(CallbackHandle),
+                                         destroyCallbackHandle);
+    std::construct_at(static_cast<CallbackHandle *>(userdata), callback);
+    lua_pushcclosure(state, callCallback, "lunaris callback", 1);
+}
+
 class CallbackReader {
   public:
     CallbackReader(lua_State *state, int index,
@@ -63,7 +83,8 @@ class CallbackReader {
             std::fabs(value) > static_cast<double>(FLT_MAX)) {
             throw Error(ErrorDetails{
                 .kind = ErrorKind::range,
-                .message = "lunaris: the number is outside the range of float"});
+                .message =
+                    "lunaris: the number is outside the range of float"});
         }
         return static_cast<float>(value);
     }
@@ -194,8 +215,7 @@ struct CallableTraits<Return (Class::*)(Args...) noexcept, void>
     : CallableTraits<Return(Args...)> {};
 
 template <typename Callable>
-struct CallableTraits<
-    Callable, std::void_t<decltype(&Callable::operator())>>
+struct CallableTraits<Callable, std::void_t<decltype(&Callable::operator())>>
     : CallableTraits<decltype(&Callable::operator())> {};
 
 template <typename Return> struct CallbackResultTraits {
@@ -248,18 +268,120 @@ struct IsCallbackCallable : std::false_type {};
 
 template <typename Callable>
 struct IsCallbackCallable<
-    Callable,
-    std::void_t<typename CallableTraits<Callable>::return_type,
-                typename CallableTraits<Callable>::arguments>>
-    : CallbackSignatureSupported<
-          typename CallableTraits<Callable>::return_type,
-          typename CallableTraits<Callable>::arguments> {};
+    Callable, std::void_t<typename CallableTraits<Callable>::return_type,
+                          typename CallableTraits<Callable>::arguments>>
+    : CallbackSignatureSupported<typename CallableTraits<Callable>::return_type,
+                                 typename CallableTraits<Callable>::arguments> {
+};
 
 template <typename Callable>
 concept CallbackCallable = IsCallbackCallable<Callable>::value;
 
-template <typename Value>
-void validateCallbackReturn(const Value &value) {
+template <typename T, typename MemberFunction> struct UserTypeMethodAdapter;
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...)> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...);
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) const> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) const;
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) noexcept> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) noexcept;
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) const noexcept> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) const noexcept;
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) &> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) &;
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) const &> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) const &;
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) & noexcept> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) & noexcept;
+};
+
+template <typename T, typename Owner, typename Return, typename... Args>
+    requires std::derived_from<T, Owner>
+struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) const & noexcept> {
+    Return operator()(T &object, Args... args) const {
+        return std::invoke(method, object, std::forward<Args>(args)...);
+    }
+
+    Return (Owner::*method)(Args...) const & noexcept;
+};
+
+template <typename T, typename Member> struct UserTypePropertyGetter {
+    Member operator()(T &object) const {
+        return object.*member;
+    }
+
+    Member T::*member;
+};
+
+template <typename T, typename Member> struct UserTypePropertySetter {
+    void operator()(T &object, Member value) const {
+        object.*member = std::move(value);
+    }
+
+    Member T::*member;
+};
+
+template <typename T, typename Member>
+concept UserTypePropertyValue =
+    std::is_class_v<T> && CallbackReturnValue<Member> &&
+    CallbackArgumentValue<Member> && std::is_copy_constructible_v<Member> &&
+    std::is_assignable_v<Member &, Member>;
+
+template <typename Value> void validateCallbackReturn(const Value &value) {
     using T = std::remove_cvref_t<Value>;
     if constexpr (std::is_pointer_v<T> || std::is_array_v<T>) {
         if (value == nullptr) {
@@ -306,8 +428,8 @@ int pushCallbackReturn(lua_State *state, Value &&value,
                 .kind = ErrorKind::type,
                 .message = "lunaris: this UserType is not registered"});
         }
-        void *userdata =
-            lua_newuserdatatagged(state, sizeof(UserTypeStorage<T>), tag);
+        void *userdata = lua_newuserdatataggedwithmetatable(
+            state, sizeof(UserTypeStorage<T>), tag);
         auto *storage =
             std::construct_at(static_cast<UserTypeStorage<T> *>(userdata));
         bool failed = false;
@@ -361,17 +483,15 @@ template <typename Callable> class CallbackModel final : public Callback {
                         callbackError.emplace(std::move(result.error()));
                     }
                 } else {
-                    invokeCallable(
-                        state, std::make_index_sequence<
-                                   std::tuple_size_v<Arguments>>{});
+                    invokeCallable(state, std::make_index_sequence<
+                                              std::tuple_size_v<Arguments>>{});
                 }
             } catch (const std::exception &error) {
                 lua_pushstring(state, error.what());
                 failed = true;
             } catch (...) {
-                lua_pushstring(state,
-                               "lunaris: callback threw a non-standard "
-                               "exception");
+                lua_pushstring(state, "lunaris: callback threw a non-standard "
+                                      "exception");
                 failed = true;
             }
             if (callbackError) {
@@ -408,9 +528,8 @@ template <typename Callable> class CallbackModel final : public Callback {
                 lua_pushstring(state, error.what());
                 failed = true;
             } catch (...) {
-                lua_pushstring(state,
-                               "lunaris: callback threw a non-standard "
-                               "exception");
+                lua_pushstring(state, "lunaris: callback threw a non-standard "
+                                      "exception");
                 failed = true;
             }
             if (callbackError) {
@@ -454,6 +573,7 @@ template <typename Callable> class CallbackModel final : public Callback {
     template <std::size_t... Indices>
     decltype(auto) invokeCallable(lua_State *state,
                                   std::index_sequence<Indices...>) {
+        (void)state;
         return std::invoke(
             m_callable,
             readCallbackArgument<std::tuple_element_t<Indices, Arguments>>(

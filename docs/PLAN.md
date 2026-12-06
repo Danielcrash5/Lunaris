@@ -115,7 +115,8 @@ Speicher, geschützte Globals).
   leihen `T&` oder `const T&` nur für die Dauer des Aufrufs. C++-Fabriken
   erzeugen die von Luau verwendeten Instanzen. Gebundene Member-Funktionen
   arbeiten mit dem Userdata-Objekt; gebundene Member-Variablen sind in Luau als
-  les- und schreibbare Properties verfügbar.
+  les- und schreibbare Properties verfügbar. Methoden und Properties werden
+  über den Builder gebunden, den `registerUserType<T>()` zurückgibt.
 - Lizenz MIT. Doku: Doxygen für die API, `docs/` für Handbuch und Plan.
 
 ## Tabelle: Sol3 → Lunaris → Luau-Abweichung
@@ -192,10 +193,12 @@ Zeile 9 ist 0.4.
 - [x] C++-Callbacks können Userdata als `T&` oder `const T&` entgegennehmen und
       `T` zurückgeben; C++-Fabriken erzeugen Instanzen für Luau
 - [x] Userdata-Lebensdauer und Destruktorverhalten sind mit Tests abgedeckt
-- [ ] Gebundene C++-Member-Funktionen können auf Userdata aus Luau aufgerufen
+- [x] Gebundene C++-Member-Funktionen können auf Userdata aus Luau aufgerufen
       werden
-- [ ] Gebundene C++-Member-Variablen sind in Luau les- und schreibbar
-- [ ] Beispiel, Tests und Doxygen-Kommentare
+- [x] Gebundene C++-Member-Variablen sind in Luau les- und schreibbar
+- [x] Member-Funktionen und Properties werden über den UserType-Builder
+      registriert
+- [x] Beispiel, Tests und Doxygen-Kommentare
 - [ ] `project(Lunaris VERSION 0.3.0)` und Git-Tag `v0.3.0`
 
 ## 0.4 fertig, wenn
@@ -223,6 +226,8 @@ Zeile 9 ist 0.4.
   bis zur Zerstörung des `ScriptResult`, fragil)
 - Exakte 64-Bit-Ganzzahlen über 2^53 (über `Buffer` oder einen eigenen Typ)
 - Metatable-Fallback für Usertypes oberhalb des Tag-Limits
+- Overloading (Auswahl überladener C++-Funktionen bei `setFunction` und
+  UserType-Member-Bindings)
 - Experimentelle Luau-Libraries `integer` und `class` (hängen an Fast-Flags)
 - Gecachte Handles für heiße Pfade
 - Typisierte Deklarationsdateien für Luau-Typchecking

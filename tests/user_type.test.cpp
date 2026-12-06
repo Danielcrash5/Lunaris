@@ -40,6 +40,10 @@ struct Counter {
 
 struct FirstType {
     int value;
+
+    [[nodiscard]] int getValue() const {
+        return value;
+    }
 };
 
 struct SecondType {
@@ -155,6 +159,42 @@ TEST(UserTypeTest, RejectsConflictingNames) {
                  std::invalid_argument);
     EXPECT_THROW(state.registerUserType<SecondType>("FirstType"),
                  std::invalid_argument);
+}
+
+TEST(UserTypeTest, BindsMemberFunctionsAndProperties) {
+    State state;
+    auto userType = state.registerUserType<FirstType>("FirstType");
+    state.setFunction("make", [] { return FirstType{2}; });
+    userType.method("getValue", &FirstType::getValue)
+        .property("value", &FirstType::value);
+
+    const auto result = state.script("local item = make()\n"
+                                     "item.value = 20\n"
+                                     "return item.value, item:getValue()");
+
+    ASSERT_EQ(result.size(), 2U);
+    EXPECT_EQ(result.get<int>(0), 20);
+    EXPECT_EQ(result.get<int>(1), 20);
+
+    EXPECT_THROW(userType.method("value", &FirstType::getValue),
+                 std::invalid_argument);
+    EXPECT_THROW(userType.property("getValue", &FirstType::value),
+                 std::invalid_argument);
+}
+
+TEST(UserTypeTest, RejectsWritesToUnknownProperties) {
+    State state;
+    state.registerUserType<FirstType>("FirstType");
+    state.setFunction("make", [] { return FirstType{2}; });
+
+    const auto result = state.safeScript("local item = make()\n"
+                                         "item.unknown = 3");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().kind(), ErrorKind::runtime);
+    EXPECT_NE(std::string(result.error().what())
+                  .find("unknown or read-only UserType property"),
+              std::string::npos);
 }
 
 TEST(UserTypeTest, ConvertsThrowingMoveConstructionIntoLuauError) {
