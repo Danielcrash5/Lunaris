@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <new>
 #include <string>
@@ -36,7 +37,7 @@ int rawGetGlobal(lua_State *state) {
     return 1;
 }
 
-enum class SetKind : int {
+enum class SetKind : std::uint8_t {
     boolean,
     number,
     string,
