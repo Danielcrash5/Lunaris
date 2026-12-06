@@ -110,7 +110,11 @@ Speicher, geschützte Globals).
   `std::bad_alloc`.
 - Usertypes verwenden Userdata-Tags. Die Zuordnung Typ → Tag liegt pro State
   in einer Map, nie in einer statischen Variablen. Beim Erreichen des
-  Tag-Limits wirft die Registrierung eine `Error`.
+  Tag-Limits wirft die Registrierung eine `Error`. In 0.3 besitzt das Userdata
+  den C++-Wert direkt; der Destruktor läuft bei der Luau-GC. C++-Callbacks
+  leihen `T&` oder `const T&` nur für die Dauer des Aufrufs. C++-Fabriken
+  erzeugen die von Luau verwendeten Instanzen. Methoden- und Property-Bindings
+  gehören nicht zu 0.3.
 - Lizenz MIT. Doku: Doxygen für die API, `docs/` für Handbuch und Plan.
 
 ## Tabelle: Sol3 → Lunaris → Luau-Abweichung
@@ -126,11 +130,12 @@ Namen sind vorläufig.
 | 5 | C++-Funktionen binden | `setFunction` | `catch(...)` an der Grenze, `lua_error` erst nach dem try/catch |
 | 6 | Tabellen | `Table` | Zugriffe können Metamethoden auslösen oder an readonly scheitern |
 | 7 | Coroutinen (0.2) | `Coroutine`, `CoroutineStatus`, `ResumeResult` | `lua_newthread`, `lua_resume`, Handles dürfen nicht am Haupt-State hängen |
-| 8 | Usertypes | | Userdata-Tags mit Destruktor, Zuordnung pro State, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
-| 9 | Environments, Sandbox | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
+| 8 | Usertypes (0.3) | | Userdata-Tags mit Destruktor, Zuordnung pro State, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
+| 9 | Environments, Sandbox (0.4) | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
 | 10 | Container, `object` | | später |
 
-Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, danach 8 und 9.
+Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, Zeile 8 ist 0.3 und
+Zeile 9 ist 0.4.
 
 ## Non-Goals
 
@@ -177,10 +182,36 @@ Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, danach 8 und 9.
       und mehrere Yield-/Rückgabewerte
 - [x] Coroutine-Status, Laufzeitfehler und geschlossene States sind getestet
 - [x] Example, Tests und Doxygen-Kommentare
+- [x] Git-Tag `v0.2.0`
+
+## 0.3 fertig, wenn
+
+- [ ] C++-Typen werden pro `State` registriert; Typ-Tags liegen in einer
+      State-lokalen Map und `LUA_UTAG_LIMIT` ergibt eine `Error`
+- [ ] C++-Callbacks können Userdata als `T&` oder `const T&` entgegennehmen und
+      `T` zurückgeben; C++-Fabriken erzeugen Instanzen für Luau
+- [ ] Userdata-Lebensdauer und Destruktorverhalten sind mit Tests abgedeckt
+- [ ] Beispiel, Tests und Doxygen-Kommentare
+- [ ] `project(Lunaris VERSION 0.3.0)` und Git-Tag `v0.3.0`
+
+## 0.4 fertig, wenn
+
+- [ ] Sandbox ist explizit aktivierbar; der bisherige globale Modus bleibt
+      Standard
+- [ ] Sandbox-Umgebungen und Sandbox-Threads schützen Globals und Bibliotheken
+- [ ] Konfigurierbare CPU-Zeitlimits stoppen endlos laufende Scripts mit einem
+      dokumentierten Fehler
+- [ ] Konfigurierbare Speicherlimits begrenzen den Luau-State und melden
+      Speichermangel als `ErrorKind::memory`
+- [ ] Tests belegen Isolation, Schutz und beide Limits; globaler Modus bleibt
+      unverändert
+- [ ] Beispiel, Tests und Doxygen-Kommentare
+- [ ] `project(Lunaris VERSION 0.4.0)` und Git-Tag `v0.4.0`
 
 ## Offene Entscheidungen
 
-Keine.
+- Sandbox: Einheit und Verhalten der CPU-Zeitlimits sowie zulässige
+  Bibliotheken im Sandbox-Modus
 
 ## Später
 
