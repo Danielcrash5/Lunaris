@@ -4,8 +4,9 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** nächstes einzelnes 0.5-Feature auswählen; pro Feature ein
-Commit. Tabellenzeilen 1–9 (0.1–0.4) sind abgeschlossen.
+**Nächster Schritt:** 0.6 (Messbasis) beginnen: Benchmark-Harness wählen und die
+Relevanzschwelle festlegen, bevor die erste Zahl gemessen wird. 0.1–0.5 sind
+abgeschlossen (Tabellenzeilen 1–10).
 
 ## Zielsatz
 
@@ -17,7 +18,8 @@ Speicher, geschützte Globals).
 
 1. Kein Feature ohne kompilierendes Example, Test und Doxygen-Kommentar.
    Ein Commit enthält genau ein Feature; Planungs- und Release-Schritte können
-   eigene Commits sein.
+   eigene Commits sein. Benchmarks sind Infrastruktur: Example und
+   Doxygen-Kommentar entfallen, dafür wird die Ausführung dokumentiert.
 2. Nur eine Phase ist offen. Neue Ideen kommen in die Später-Liste.
 3. Namen: PascalCase für Typen, camelCase für Funktionen. STL-Konzepte
    (`begin`, `end`, `size`, `value_type`) behalten die STL-Schreibweise.
@@ -143,10 +145,13 @@ Namen sind vorläufig.
 | 7 | Coroutinen (0.2) | `Coroutine`, `CoroutineStatus`, `ResumeResult` | `lua_newthread`, `lua_resume`, Handles dürfen nicht am Haupt-State hängen |
 | 8 | Usertypes (0.3) | | Userdata-Tags mit Destruktor, Zuordnung pro State, Member-Funktionen und Properties, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
 | 9 | Environments, Sandbox (0.4) | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
-| 10 | Container, `object` | | geplant für 0.6 |
+| 10 | `overload`, `property`, `constructors` (0.5) | Overloads für `setFunction` und UserType-Methoden, Custom-Properties, `Object.new(...)`, `shared_ptr`-Ownership, Enums, `std::optional`, `std::variant`, Allocator-Callback | exakte Auswahl nach Argumentanzahl und Luau-Typen ohne Konvertierung; generischer Tag-Fallback über dem Taglimit |
+| 11 | `object`, Container (0.7) | `Container`, `object` | Kopie statt View; `object` ist ein dynamischer Wert ohne implizite Konvertierung |
+| 12 | – (0.8) | Typdeklarationen | Luau-Typen für gebundene Funktionen, UserTypes, Container und `object` |
 
-Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, Zeile 8 ist 0.3 und
-Zeile 9 ist 0.4. Zeile 10 ist für 0.6 vorgesehen.
+Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, Zeile 8 ist 0.3, Zeile 9
+ist 0.4 und Zeile 10 ist 0.5. Zeile 11 ist für 0.7 vorgesehen, Zeile 12 für
+0.8 (0.6 ist die Messbasis und hat keine Tabellenzeile).
 
 ## Non-Goals
 
@@ -236,12 +241,7 @@ Zeile 9 ist 0.4. Zeile 10 ist für 0.6 vorgesehen.
 - [x] Beispiel, Tests und Doxygen-Kommentare
 - [x] `project(Lunaris VERSION 0.4.0)` und Git-Tag `v0.4.0`
 
-## Roadmap nach 0.4 (vorläufig)
-
-0.4 ist abgeschlossen. Versionsgrenzen und Akzeptanzkriterien der späteren
-Phasen werden vor deren Start konkretisiert.
-
-### 0.5 – C++-Bindings und UserTypes
+## 0.5 – C++-Bindings und UserTypes (abgeschlossen)
 
 - **Allocator-Callback:** für normale und Sandbox-States, als
   Luau-kompatibler Funktionszeiger plus geliehenes `userdata`, das bis zur
@@ -277,7 +277,7 @@ Phasen werden vor deren Start konkretisiert.
   Luau-Taglimit;
   C++-Typprüfung und Metamethoden bleiben erhalten.
 
-#### 0.5 fertig, wenn
+### 0.5 fertig, wenn
 
 - [x] Der Allocator-Callback und die Speicherlimits funktionieren für normale
       und Sandbox-States; Default-, Custom- und Fehlerpfade sind getestet.
@@ -294,24 +294,131 @@ Phasen werden vor deren Start konkretisiert.
 - [x] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
 - [x] `project(Lunaris VERSION 0.5.0)` und Git-Tag `v0.5.0`
 
-### 0.6 – Container und Luau-Typen
+## Roadmap nach 0.5 (vorläufig)
 
-- **`Container` und `object`:** C++-Container und dynamische Luau-Werte
-  (`object`) lassen sich über eine dokumentierte API verwenden.
-- **Typisierte Luau-Deklarationen:** gebundene C++-Funktionen und UserTypes
-  erhalten passende Luau-Typdeklarationen.
+0.5 ist abgeschlossen. Versionsgrenzen und Akzeptanzkriterien der Phasen ab 0.9
+werden vor deren Start konkretisiert.
+
+### Leitplanken
+
+- CPU-Timeouts verwenden `ErrorKind::timeout`.
+- C++-Coroutine-Interop umfasst beide Aufrufrichtungen; ein Scheduler bleibt
+  Aufgabe des Hosts.
+- Ein `State` wird von genau einem Thread genutzt; Parallelität erfolgt über
+  getrennte States.
+
+### Reihenfolge und Begründung
+
+Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
+0.8 Performance, 0.9 bis 0.11 Rest) gilt:
+
+- **Messbasis vor `object` und Container (0.6).** Beide ändern die heißen
+  Pfade (Wertrepräsentation, Handle-Erzeugung). Ohne Zahlen von vorher ist eine
+  Regression nicht belegbar. Optimiert wird erst in 0.11, weil bis dahin die
+  API-Oberfläche steht.
+- **Container/`object` (0.7) und Typdeklarationen (0.8) getrennt.** Es sind
+  zwei unabhängige Features (Regel 1). Typdeklarationen kommen danach, damit sie
+  Container und `object` von Anfang an abdecken und nicht nachgezogen werden.
+- **Erweiterte Wertrepräsentation (0.9) vor Interop und Performance.** Views
+  und ein Lebensdauervertrag müssen stehen, bevor Werte über Suspensionspunkte
+  (`co_await`) wandern; ein `std::string_view` über einen Suspensionspunkt ist
+  sonst ein vorprogrammierter Dangling-Fehler. Views sind außerdem ein
+  Performance-Hebel, der vor den Caches entschieden sein soll.
+- **Interop (0.10) nur mit konkretem Anwendungsfall.** Ohne Nutzer sind
+  Akzeptanzkriterien für `co_await` in beide Richtungen nicht prüfbar.
+- **Performance-Optimierung (0.11) zuletzt unter den API-Phasen,** gegen die
+  Ausgangsbasis aus 0.6.
+
+### 0.6 – Messbasis
+
+- **Benchmarks für repräsentative heiße Pfade:** `state["x"]` lesen und
+  schreiben, `Function::call` und `safeCall`, C++-Callback aus Luau (einfach,
+  Overload, UserType-Methode), `Table`-Feldzugriff, `ScriptResult::get<T>`,
+  kleines `script`, Erzeugen und Zerstören von Handles.
+- **Referenz:** dieselben Operationen direkt über die Luau-C-API, soweit
+  sinnvoll. Sie ist die Untergrenze, an der sich der Overhead von Lunaris
+  messen lässt.
+- **Relevanzschwelle:** wird vor der ersten Messung festgelegt und in der Doku
+  eingetragen. Vorschlag: mindestens 20 % Gewinn auf dem betroffenen Benchmark,
+  ohne mehr als 5 % Verlust auf den anderen.
+- **Harness:** wird in dieser Phase gewählt (eigenes Mini-Harness oder ein
+  externes Framework nur für das Benchmark-Target). Der Kern bekommt keine neue
+  Abhängigkeit.
 
 #### 0.6 fertig, wenn
 
-- [ ] Unterstützte Container, `object`-Semantik und Typdeklarationsformat sind
-      festgelegt und dokumentiert.
-- [ ] Container und `object` sind implementiert und mit Tests für Lesen,
-      Schreiben, Iteration und Typfehler abgedeckt.
-- [ ] Typdeklarationen bilden die unterstützten Funktionen und UserTypes ab
-      und sind an einem Beispiel validiert.
-- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
+- [ ] Das Benchmark-Target ist standardmäßig aus (eigene Option), wird im CI
+      gebaut, dort aber nicht ausgeführt.
+- [ ] Jeder oben genannte Pfad hat einen Benchmark, mit C-API-Referenz, wo
+      sinnvoll.
+- [ ] Die Ausgangsbasis ist dokumentiert (`docs/BENCHMARKS.md`): Zahlen,
+      Maschine, Compiler, Flags und der Befehl zum Reproduzieren.
+- [ ] Die Relevanzschwelle ist festgelegt und eingetragen, vor jeder
+      Optimierung.
+- [ ] `project(Lunaris VERSION 0.6.0)` und Git-Tag `v0.6.0`
 
-### 0.7 – C++-Integration und Nebenläufigkeit
+### 0.7 – Container und `object`
+
+- **Container:** C++-Container werden als Kopie von und nach Luau-Tabellen
+  übertragen, nicht als View. Die unterstützten Container werden vor dem ersten
+  Code festgelegt. Vorschlag: `std::vector`, `std::array` sowie `std::map` und
+  `std::unordered_map` mit String- oder Zahlenschlüsseln.
+- **`object`:** dynamischer Luau-Wert, dessen Typ erst zur Laufzeit feststeht
+  (Abgrenzung zu `std::variant` aus 0.5, dessen Alternativen zur
+  Compile-Zeit feststehen). Vor dem ersten Code muss entschieden sein, ob
+  `object` ein Variant über die vorhandenen Typen (`bool`, `double`,
+  `std::string`, `Buffer`, `Function`, `Table`) ist oder ein eigener Handle-Typ
+  mit Registry-Referenz. Leitlinie: keine zweite Wertrepräsentation neben
+  `GettableValue`; die Handle-Regeln (Zugriff nach dem Ende des States wirft eine
+  `Error`, der Destruktor bleibt still) gelten unverändert.
+- **Typregeln:** wie bei `get<T>`, keine impliziten Konvertierungen; ein
+  falscher Typ ergibt `ErrorKind::type`, ein Wert außerhalb des Bereichs
+  `ErrorKind::range`.
+
+#### 0.7 fertig, wenn
+
+- [ ] Unterstützte Container und die `object`-Semantik (inklusive Abgrenzung zu
+      `std::variant` und zu den Handle-Typen) sind unter Entscheidungen
+      festgelegt, bevor Code entsteht.
+- [ ] Container sind implementiert und mit Tests für Lesen, Schreiben,
+      Iteration und Typfehler abgedeckt (eigener Commit).
+- [ ] `object` ist implementiert und mit Tests für Lesen, Schreiben, Iteration
+      und Typfehler abgedeckt (eigener Commit).
+- [ ] Die Benchmarks aus 0.6 laufen weiter; Regressionen über der
+      Relevanzschwelle sind behoben oder begründet dokumentiert.
+- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
+- [ ] `project(Lunaris VERSION 0.7.0)` und Git-Tag `v0.7.0`
+
+### 0.8 – Typdeklarationen
+
+- **Typisierte Luau-Deklarationen:** gebundene C++-Funktionen, UserTypes,
+  Container und `object` erhalten passende Luau-Typdeklarationen. Format und
+  Prüfwerkzeug werden zu Beginn der Phase festgelegt.
+
+#### 0.8 fertig, wenn
+
+- [ ] Das Deklarationsformat ist festgelegt und dokumentiert, einschließlich
+      der Abbildung von Overloads, `std::optional` und `std::variant`.
+- [ ] Deklarationen bilden Funktionen, UserTypes (Methoden, Properties,
+      Konstruktoren, Enums), Container und `object` ab.
+- [ ] An einem Example ist geprüft, dass ein Typfehler im Script vom
+      Prüfwerkzeug erkannt wird.
+- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
+- [ ] `project(Lunaris VERSION 0.8.0)` und Git-Tag `v0.8.0`
+
+### 0.9 – Erweiterte Wertrepräsentation
+
+- `std::string_view` und Buffer-Views auf Speicher des States (gültig nur bis
+  zur Zerstörung des `ScriptResult`). Die Lebensdauer muss Teil des
+  API-Vertrags sein, auch über Suspensionspunkte, weil 0.10 darauf aufbaut.
+- Exakte 64-Bit-Ganzzahlen über 2^53; die Repräsentation (etwa `Buffer` oder
+  ein eigener Typ) wird vor der API festgelegt.
+
+### 0.10 – C++-Integration und Nebenläufigkeit
+
+Voraussetzung: Ein konkreter Anwendungsfall ist als Example beschrieben,
+bevor die Akzeptanzkriterien geprüft werden. Fehlt er, wandert die Phase in
+die Später-Liste.
 
 - **Coroutine-Interop in beide Richtungen:** C++ kann Luau-Coroutinen
   `co_await`en; Luau kann awaitable C++-Arbeit aufrufen.
@@ -320,7 +427,7 @@ Phasen werden vor deren Start konkretisiert.
 - **Threading-Vertrag:** ein `State` und seine Handles sind thread-confined;
   getrennte States können parallel auf verschiedenen Threads laufen.
 
-#### 0.7 fertig, wenn
+#### 0.10 fertig, wenn
 
 - [ ] Beide Coroutine-Aufrufrichtungen sind implementiert und mit Tests für
       Fortsetzung und Fehlerpfade abgedeckt.
@@ -329,48 +436,36 @@ Phasen werden vor deren Start konkretisiert.
 - [ ] Thread-Confinement ist dokumentiert und getestet; getrennte States
       funktionieren parallel auf verschiedenen Threads.
 - [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
+- [ ] `project(Lunaris VERSION 0.10.0)` und Git-Tag `v0.10.0`
 
-### 0.8 – Performance
+### 0.11 – Performance-Optimierung
 
-- Benchmarks für repräsentative heiße Pfade schaffen eine reproduzierbare
-  Ausgangsbasis.
-- Gecachte Handles werden nur eingeführt, wenn Messungen einen zuvor
-  festgelegten relevanten Nutzen belegen.
+- Optimiert wird gegen die Ausgangsbasis und die Relevanzschwelle aus 0.6.
+- Gecachte Handles werden nur eingeführt, wenn Messungen einen Gewinn über
+  der Schwelle belegen.
 
-#### 0.8 fertig, wenn
+#### 0.11 fertig, wenn
 
-- [ ] Repräsentative Benchmarks und eine Ausgangsbasis sind dokumentiert und
-      reproduzierbar ausführbar.
-- [ ] Vor Optimierungen ist festgelegt, welcher gemessene Gewinn als relevant
-      gilt.
+- [ ] Jede Optimierung ist einzeln gegen die Ausgangsbasis gemessen und
+      erreicht die Relevanzschwelle.
 - [ ] Caches sind nur bei nachgewiesenem Gewinn implementiert; Korrektheit und
       Lebensdauer sind durch Tests abgesichert.
-- [ ] Ergebnisse und verbleibende Performance-Grenzen sind dokumentiert.
+- [ ] Ergebnisse, aktualisierte Basis und verbleibende Performance-Grenzen sind
+      dokumentiert.
+- [ ] `project(Lunaris VERSION 0.11.0)` und Git-Tag `v0.11.0`
 
-## Festgelegte Leitplanken
-
-- CPU-Timeouts verwenden `ErrorKind::timeout`.
-- C++-Coroutine-Interop umfasst beide Aufrufrichtungen; ein Scheduler bleibt
-  Aufgabe des Hosts.
-- Ein `State` wird von genau einem Thread genutzt; Parallelität erfolgt über
-  getrennte States.
-
-### 0.9 – Erweiterte Wertrepräsentation
-
-- `std::string_view` und Buffer-Views auf Speicher des States (gültig nur
-  bis zur Zerstörung des `ScriptResult`; die Lebensdauer muss Teil des API-
-  Vertrags sein.
-- Exakte 64-Bit-Ganzzahlen über 2^53; die Repräsentation (etwa `Buffer` oder
-  ein eigener Typ) wird vor der API festgelegt.
-
-### 0.10 – Experimentelle Luau-Libraries
+### 0.12 – Experimentelle Luau-Libraries
 
 - Luau-Libraries `integer` und `class` integrieren, sofern die benötigten
   Fast-Flags und Luau-APIs verfügbar sind.
 
-### 0.11 – Custom Source Reader
+### 0.13 – Custom Source Reader
 
 - Custom Source Reader für eingebettete oder virtuelle Quellen.
 - Vor der Reader-API `load` (Kompilierung) und `execute` trennen; Reader-Ende
   eindeutig von I/O-Fehlern unterscheiden. Der aktuelle Luau-Compiler nimmt
   vollständigen Quelltext entgegen und streamt nicht direkt aus dem Reader.
+
+## Später-Liste
+
+Ideen, die noch in keiner Phase stehen. Aktuell leer.
