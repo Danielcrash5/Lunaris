@@ -292,7 +292,7 @@ Phasen werden vor deren Start konkretisiert.
 - [x] Der Tag-Fallback funktioniert über dem Luau-Taglimit; Typprüfung und
       Metamethoden bleiben erhalten.
 - [x] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
-- [ ] `project(Lunaris VERSION 0.5.0)` und Git-Tag `v0.5.0`
+- [x] `project(Lunaris VERSION 0.5.0)` und Git-Tag `v0.5.0`
 
 ### 0.6 – Container und Luau-Typen
 
