@@ -16,6 +16,8 @@ Speicher, geschützte Globals).
 ## Regeln
 
 1. Kein Feature ohne kompilierendes Example, Test und Doxygen-Kommentar.
+   Ein Commit enthält genau ein Feature; Planungs- und Release-Schritte können
+   eigene Commits sein.
 2. Nur eine Phase ist offen. Neue Ideen kommen in die Später-Liste.
 3. Namen: PascalCase für Typen, camelCase für Funktionen. STL-Konzepte
    (`begin`, `end`, `size`, `value_type`) behalten die STL-Schreibweise.
@@ -241,10 +243,7 @@ Phasen werden vor deren Start konkretisiert.
 
 ### 0.5 – C++-Bindings und UserTypes
 
-- Überladungen für `setFunction` und UserType-Member-Bindings: Auswahl nach
-  Argumentanzahl und exakten Luau-Typen, ohne implizite Konvertierungen;
-  doppelte Signaturen werden abgelehnt.
-- Konfigurierbarer Luau-Allocator für normale und Sandbox-States: Callback als
+- **Allocator-Callback:** für normale und Sandbox-States, als
   Luau-kompatibler Funktionszeiger plus geliehenes `userdata`, das bis zur
   Zerstörung des States gültig bleibt. Ein gemeinsames `StateOptions`-Modell
   stellt den Allocator und ein optionales Speicherlimit bereit; normale States
@@ -252,26 +251,44 @@ Phasen werden vor deren Start konkretisiert.
   Lunaris zählt Speicher auch bei Custom-Allocators und erzwingt das Limit.
   Abgelehnte Allokationen oder Exceptions im Callback enden als
   `ErrorKind::memory`.
-- Benutzerspezifische UserType-Properties über Getter und Setter:
-  `object.x = value` ruft den Setter auf, Getter-only-Properties sind
-  read-only. Bestehende Properties für gebundene Member-Variablen bleiben
-  unverändert.
-- `std::shared_ptr<T>` als zusätzliche Ownership-Variante für UserTypes.
-- Enums werden als ihre zugrunde liegenden Integer-Werte abgebildet und beim
+- **`setFunction`-Overloads:** Auswahl nach Argumentanzahl und exakten
+  Luau-Typen, ohne implizite Konvertierungen; doppelte Signaturen werden
+  abgelehnt.
+- **UserType-Methoden-Overloads:** dieselbe exakte, reihenfolgeunabhängige
+  Auswahl wie für `setFunction`.
+- **Benutzerdefinierte UserType-Properties:** `object.x = value` ruft den
+  Setter auf, `local x = object.x` ruft automatisch den Getter auf;
+  Getter-only-Properties sind read-only. Bestehende Properties für gebundene
+  Member-Variablen bleiben unverändert.
+- **UserType-Konstruktoren:** Luau erzeugt Instanzen über
+  `Object.new(arguments...)`. Mehrere C++-Konstruktoren können als Overloads
+  registriert und anhand von Argumentanzahl und exakten Luau-Typen ausgewählt
+  werden.
+- **Shared Ownership:** `std::shared_ptr<T>` als zusätzliche Ownership-Variante
+  für UserTypes.
+- **Enums:** Abbildung auf zugrunde liegende Integer-Werte und beim
   Lesen exakt validiert.
-- `std::optional<T>` bildet `nil` auf „kein Wert“ ab. `std::variant` verwendet
-  exakte Luau-Typen; mehrdeutige Alternativen werden abgelehnt.
-- Automatischer generischer Userdata-Tag-Fallback bei erreichtem Luau-Taglimit;
+- **`std::optional<T>`:** `nil` bildet „kein Wert“ ab.
+- **`std::variant`:** Auswahl über exakte Luau-Typen; mehrdeutige Alternativen
+  werden abgelehnt.
+- **Userdata-Tag-Fallback:** automatischer generischer Fallback bei erreichtem
+  Luau-Taglimit;
   C++-Typprüfung und Metamethoden bleiben erhalten.
 
 #### 0.5 fertig, wenn
 
-- [ ] Die Allocator- und Limitregeln sind für normale und Sandbox-States mit
-      Tests für Default-, Custom- und Fehlerpfade belegt.
-- [ ] Überladungen, Custom-Properties, Shared Ownership und zusätzliche
-      Standardtypen haben Beispiele und Tests.
-- [ ] Der Tag-Fallback funktioniert über dem Luau-Taglimit und erhält die
-      Typprüfung.
+- [ ] Der Allocator-Callback und die Speicherlimits funktionieren für normale
+      und Sandbox-States; Default-, Custom- und Fehlerpfade sind getestet.
+- [ ] `setFunction`-Overloads und UserType-Methoden-Overloads haben jeweils
+      eigene Tests und Examples.
+- [ ] Custom-Properties und `std::shared_ptr<T>`-Ownership haben jeweils
+      eigene Tests und Examples.
+- [ ] UserType-Konstruktoren sind als `Object.new(...)` aus Luau aufrufbar;
+      Overload-Auswahl und erzeugte Userdata sind getestet und dokumentiert.
+- [ ] Enum-, `std::optional`- und `std::variant`-Bindings haben jeweils
+      eigene Tests und Examples.
+- [ ] Der Tag-Fallback funktioniert über dem Luau-Taglimit; Typprüfung und
+      Metamethoden bleiben erhalten.
 - [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
 - [ ] `project(Lunaris VERSION 0.5.0)` und Git-Tag `v0.5.0`
 
