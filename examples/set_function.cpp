@@ -31,7 +31,10 @@ int main() {
             [](int value) {
                 return std::string("integer:") + std::to_string(value);
             },
-            [](std::string value) { return std::string("string:") + value; });
+            [](std::string value) {
+                value.insert(0, "string:");
+                return value;
+            });
         //! [register callback overloads]
 
         state.registerEnum<Color>(Color::red, Color::blue);

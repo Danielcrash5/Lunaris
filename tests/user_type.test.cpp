@@ -78,7 +78,7 @@ struct Constructible {
     }
 
     explicit Constructible(std::string input)
-        : kind("string"), value(static_cast<int>(input.size())) {
+        : kind(std::move(input)), value(static_cast<int>(kind.size())) {
     }
 };
 

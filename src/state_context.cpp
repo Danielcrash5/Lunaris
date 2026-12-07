@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <typeindex>
@@ -335,9 +336,8 @@ std::string_view StateContext::userTypeName(int tag) const noexcept {
 void StateContext::registerEnum(const std::type_info &type,
                                 std::span<const std::int64_t> values) {
     std::vector<std::int64_t> registeredValues(values.begin(), values.end());
-    std::sort(registeredValues.begin(), registeredValues.end());
-    if (std::adjacent_find(registeredValues.begin(), registeredValues.end()) !=
-        registeredValues.end()) {
+    std::ranges::sort(registeredValues);
+    if (std::ranges::adjacent_find(registeredValues) != registeredValues.end()) {
         throw std::invalid_argument(
             "lunaris: enum values must not contain duplicates");
     }

@@ -174,7 +174,10 @@ TEST(SetFunctionTest, SelectsOverloadsByArgumentCountAndExactType) {
         "describe",
         [] { return std::string("zero"); },
         [](int value) { return std::string("integer:") + std::to_string(value); },
-        [](std::string value) { return std::string("string:") + value; });
+        [](std::string value) {
+            value.insert(0, "string:");
+            return value;
+        });
 
     const auto result = state.script(
         "return describe(), describe(7), describe('hello')");
@@ -189,7 +192,9 @@ TEST(SetFunctionTest, RejectsNoMatchingOverloadAndDuplicateSignatures) {
     State state;
     state.setFunction("ping",
                       [](int value) { return value; },
-                      [](std::string value) { return value.size(); });
+                      [](std::string value) {
+                          return std::move(value);
+                      });
 
     const auto failure = state.safeScript("ping(true)", "bad_overload");
     ASSERT_FALSE(failure.has_value());
@@ -243,7 +248,9 @@ TEST(SetFunctionTest, OptionalCallbacksMapNilToNoValue) {
     EXPECT_THROW(
         state.setFunction("ambiguousOptional",
                           [](std::optional<int>) { return 1; },
-                          [](std::optional<std::string>) { return 2; }),
+                          [](std::optional<std::string> value) {
+                              return std::move(value).value_or("fallback");
+                          }),
         std::invalid_argument);
 }
 

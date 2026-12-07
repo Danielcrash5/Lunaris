@@ -378,9 +378,8 @@ class State {
         }
         constexpr long double maxSafeInteger = 9007199254740991.0L;
         const auto toInteger = [](Enum value) {
-            using Underlying = std::underlying_type_t<Enum>;
-            const Underlying integer = std::to_underlying(value);
-            const long double numeric = static_cast<long double>(integer);
+            const auto integer = std::to_underlying(value);
+            const auto numeric = static_cast<long double>(integer);
             if (numeric < -maxSafeInteger || numeric > maxSafeInteger) {
                 throw std::invalid_argument(
                     "lunaris: enum value is outside the exact Luau integer "

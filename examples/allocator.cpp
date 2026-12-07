@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 
 namespace {
@@ -26,20 +27,26 @@ void *countingAllocator(void *userdata, void *pointer, std::size_t,
 } // namespace
 
 int main() {
-    AllocatorStats stats;
-    lunaris::State state(
-        lunaris::StateOptions{.allocator = countingAllocator,
-                              .allocatorUserdata = &stats,
-                              .memoryLimitBytes = lunaris::mb(64)});
-    state.openLibraries(lunaris::Library::buffer);
+    try {
+        AllocatorStats stats;
+        lunaris::State state(
+            lunaris::StateOptions{.allocator = countingAllocator,
+                                  .allocatorUserdata = &stats,
+                                  .memoryLimitBytes = lunaris::mb(64)});
+        state.openLibraries(lunaris::Library::buffer);
 
-    const auto result = state.script("return buffer.len(buffer.create(128))");
-    if (result.get<int>(0) != 128 || stats.allocations == 0) {
-        std::cerr << "Custom allocator was not used as expected\n";
+        const auto result =
+            state.script("return buffer.len(buffer.create(128))");
+        if (result.get<int>(0) != 128 || stats.allocations == 0) {
+            std::cerr << "Custom allocator was not used as expected\n";
+            return 1;
+        }
+
+        std::cout << "Custom allocator handled " << stats.allocations
+                  << " Luau allocations\n";
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
-
-    std::cout << "Custom allocator handled " << stats.allocations
-              << " Luau allocations\n";
     return 0;
 }

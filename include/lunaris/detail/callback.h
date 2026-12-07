@@ -68,7 +68,8 @@ class Callback {
     Callback &operator=(Callback &&) = delete;
 
     virtual int invoke(lua_State *state) = 0;
-    virtual std::span<const CallbackParameter> parameters() const noexcept = 0;
+    [[nodiscard]] virtual std::span<const CallbackParameter>
+    parameters() const noexcept = 0;
 };
 
 using CallbackHandle = std::shared_ptr<Callback>;
@@ -434,16 +435,26 @@ concept CallbackArgumentLeafValue =
     CallbackSharedUserTypeArgument<Value> || CallbackEnumValue<Value>;
 
 template <typename Value>
+struct CallbackVariantReturnTraits : std::false_type {};
+
+template <typename... Alternatives>
+struct CallbackVariantReturnTraits<std::variant<Alternatives...>>
+    : std::bool_constant<(CallbackReturnLeafValue<Alternatives> && ...)> {};
+
+template <typename Value>
+struct CallbackVariantArgumentTraits : std::false_type {};
+
+template <typename... Alternatives>
+struct CallbackVariantArgumentTraits<std::variant<Alternatives...>>
+    : std::bool_constant<(CallbackArgumentLeafValue<Alternatives> && ...)> {};
+
+template <typename Value>
 concept CallbackReturnValue =
     CallbackReturnLeafValue<Value> ||
     (CallbackOptionalTraits<std::remove_cvref_t<Value>>::value &&
      CallbackReturnLeafValue<typename CallbackOptionalTraits<
          std::remove_cvref_t<Value>>::type>) ||
-    (CallbackVariantTraits<std::remove_cvref_t<Value>>::value &&
-     []<typename... Alternatives>(std::tuple<Alternatives...>) {
-         return (CallbackReturnLeafValue<Alternatives> && ...);
-     }(typename CallbackVariantTraits<
-         std::remove_cvref_t<Value>>::types{}));
+    CallbackVariantReturnTraits<std::remove_cvref_t<Value>>::value;
 
 template <typename Value>
 concept CallbackArgumentValue =
@@ -451,11 +462,7 @@ concept CallbackArgumentValue =
     (CallbackOptionalTraits<std::remove_cvref_t<Value>>::value &&
      CallbackArgumentLeafValue<typename CallbackOptionalTraits<
          std::remove_cvref_t<Value>>::type>) ||
-    (CallbackVariantTraits<std::remove_cvref_t<Value>>::value &&
-     []<typename... Alternatives>(std::tuple<Alternatives...>) {
-         return (CallbackArgumentLeafValue<Alternatives> && ...);
-     }(typename CallbackVariantTraits<
-         std::remove_cvref_t<Value>>::types{}));
+    CallbackVariantArgumentTraits<std::remove_cvref_t<Value>>::value;
 
 template <typename Return, typename Arguments>
 struct CallbackSignatureSupported : std::false_type {};
@@ -572,7 +579,7 @@ template <typename T, typename... Args> struct UserTypeConstructorAdapter {
     T operator()(Args... args) const
         requires std::constructible_from<T, Args...>
     {
-        return T(std::forward<Args>(args)...);
+        return T(std::move(args)...);
     }
 };
 
@@ -684,7 +691,7 @@ void validateCallbackReturn(const Value &value,
                             const StateContext &stateContext) {
     using T = std::remove_cvref_t<Value>;
     if constexpr (CallbackEnumValue<T>) {
-        const long double integer =
+        const auto integer =
             static_cast<long double>(std::to_underlying(value));
         constexpr long double maxSafeInteger = 9007199254740991.0L;
         if (integer < -maxSafeInteger || integer > maxSafeInteger) {
@@ -822,7 +829,8 @@ template <typename Callable> class CallbackModel final : public Callback {
             std::make_index_sequence<std::tuple_size_v<Arguments>>{});
     }
 
-    std::span<const CallbackParameter> parameters() const noexcept override {
+    [[nodiscard]] std::span<const CallbackParameter>
+    parameters() const noexcept override {
         return m_parameters;
     }
 
@@ -927,8 +935,6 @@ template <typename Callable> class CallbackModel final : public Callback {
         } else if constexpr (CallbackSharedUserType<T>) {
             using UserType = typename SharedUserTypeTraits<T>::type;
             return {CallbackParameterKind::userType, &typeid(UserType)};
-        } else if constexpr (CallbackEnumValue<T>) {
-            return {CallbackParameterKind::number};
         } else {
             return {CallbackParameterKind::number};
         }
@@ -948,7 +954,7 @@ template <typename Callable> class CallbackModel final : public Callback {
     }
 
     template <std::size_t... Indices>
-    std::vector<CallbackParameter>
+    [[nodiscard]] std::vector<CallbackParameter>
     makeParameters(std::index_sequence<Indices...>) const {
         std::vector<CallbackParameter> parameters;
         parameters.reserve(sizeof...(Indices));
@@ -1184,7 +1190,8 @@ class OverloadCallback final : public Callback {
         }
     }
 
-    std::span<const CallbackParameter> parameters() const noexcept override {
+    [[nodiscard]] std::span<const CallbackParameter>
+    parameters() const noexcept override {
         return {};
     }
 
@@ -1248,7 +1255,8 @@ class MethodOverloadCallback final : public Callback {
         }
     }
 
-    std::span<const CallbackParameter> parameters() const noexcept override {
+    [[nodiscard]] std::span<const CallbackParameter>
+    parameters() const noexcept override {
         return {};
     }
 
