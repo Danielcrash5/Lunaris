@@ -6,14 +6,18 @@
 #include "lunaris/error.h"
 #include "lunaris/function.h"
 #include "lunaris/script_result.h"
+#include "lunaris/size.h"
 #include "lunaris/variable.h"
 
 #include <lua.h>
 
 #include <array>
+#include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -46,12 +50,31 @@ enum class Library : std::uint8_t {
     buffer,    ///< The `buffer` table.
     vector,    ///< The `vector` table.
 };
+
+/// @brief Controls whether a `.luac` file may be loaded as bytecode.
+enum class BytecodeTrust : std::uint8_t {
+    untrusted, ///< Reject bytecode files.
+    trusted,   ///< Allow loading bytecode supplied by a trusted source.
+};
+
+/// @brief Configuration for an isolated, resource-limited State.
+struct SandboxOptions {
+    std::chrono::milliseconds cpuTimeLimit{30}; ///< Per-execution wall time.
+    std::size_t memoryLimitBytes{2'000'000'000}; ///< Total Luau heap limit.
+};
+
 /// Owns a Luau state and closes it when destroyed.
 class State {
   public:
     /// @brief Creates a new Luau state. Throws std::bad_alloc if the state
     /// could not be created.
     State();
+    /// @brief Creates a sandboxed State with the supplied resource limits.
+    /// @param options CPU and Luau heap limits. Defaults are 30 ms and 2 GB.
+    /// @throws std::invalid_argument if either limit is not positive.
+    /// @throws Error with ErrorKind::memory if the state or its libraries
+    /// cannot fit in the memory limit.
+    explicit State(SandboxOptions options);
     /// @brief Destroys the Luau state.
     ~State();
 
@@ -99,10 +122,12 @@ class State {
     /// changes scripts made to them. Open libraries before running scripts.
     ///
     /// The State must not be in a moved-from state.
+    /// Sandbox States have their library set fixed at construction.
     ///
     /// @param libs One or more libraries. Every argument must be a Library.
     /// @throws std::invalid_argument if an argument is not a valid Library
     /// value. Nothing is opened in that case.
+    /// @throws std::invalid_argument if called on a sandboxed State.
     /// @throws std::bad_alloc if a library could not be opened because of
     /// missing memory. Libraries opened before stay open (basic guarantee).
     template <typename... Libs>
@@ -115,15 +140,16 @@ class State {
     /// @brief Opens all standard libraries of the Library enumeration.
     ///
     /// The same rules as for openLibraries() apply.
+    /// @throws std::invalid_argument if called on a sandboxed State.
     /// @throws std::bad_alloc if a library could not be opened because of
     /// missing memory. Libraries opened before stay open (basic guarantee).
     void openAllLibraries();
 
     /// @brief Runs a script and returns the values it returned.
     ///
-    /// The source is compiled and run in the global scope. The chunk name is
-    /// the name that appears in error messages and tracebacks, Lunaris puts a
-    /// `=` in front of it so that it is shown as given.
+    /// The source is compiled and run in the global scope, or in a new
+    /// sandbox-thread environment when this is a sandboxed State. The chunk
+    /// name is shown in errors and tracebacks; Lunaris puts `=` in front of it.
     ///
     /// The traceback of an Error shows at most 21 frames: the first 10, a line
     /// with `...` and the last 10.
@@ -134,6 +160,8 @@ class State {
     /// @return The values the script returned, in order.
     /// @throws Error with ErrorKind::compile if the source does not compile.
     /// @throws Error with ErrorKind::runtime if the script raises an error.
+    /// @throws Error with ErrorKind::timeout if the sandbox time limit is
+    /// exceeded.
     /// @throws Error with ErrorKind::memory if the Luau state runs out of
     /// memory.
     /// @throws Error with ErrorKind::state if the State is closed, for example
@@ -162,6 +190,48 @@ class State {
     [[nodiscard]] std::expected<ScriptResult, Error>
     safeScript(std::string_view source, std::string_view chunkName = "script");
 
+    /// @brief Runs a script file and returns the values it returned.
+    ///
+    /// `.lua` and `.luau` files are compiled as source. `.luac` files are
+    /// bytecode and are rejected unless `bytecodeTrust` is trusted. The path
+    /// is used as the chunk name in errors and tracebacks.
+    ///
+    /// @param path The path to a `.lua`, `.luau`, or `.luac` file.
+    /// @param bytecodeTrust Explicit trust for `.luac` bytecode files.
+    /// @return The values returned by the script.
+    /// @throws Error with ErrorKind::io if the file cannot be opened or read.
+    /// @throws Error with ErrorKind::compile if source compilation fails or
+    /// bytecode cannot be loaded.
+    /// @throws Error with ErrorKind::runtime if the script raises an error.
+    /// @throws Error with ErrorKind::timeout if the sandbox time limit is
+    /// exceeded.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::invalid_argument for unsupported file extensions,
+    /// untrusted bytecode, or an invalid trust value.
+    /// @throws std::bad_alloc if reading or compiling the file runs out of
+    /// memory outside of the Luau state.
+    ScriptResult scriptFile(
+        const std::filesystem::path &path,
+        BytecodeTrust bytecodeTrust = BytecodeTrust::untrusted);
+
+    /// @brief Runs a script file like scriptFile() but returns script errors.
+    ///
+    /// I/O, compile, load, runtime, timeout, and Luau memory Errors are
+    /// returned in the expected. Invalid arguments and allocation failures
+    /// outside the Luau state are still thrown.
+    /// @param path The path to a `.lua`, `.luau`, or `.luac` file.
+    /// @param bytecodeTrust Explicit trust for `.luac` bytecode files.
+    /// @return The script values, or the Error that describes the failure.
+    /// @throws std::invalid_argument for unsupported file extensions,
+    /// untrusted bytecode, or an invalid trust value.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    [[nodiscard]] std::expected<ScriptResult, Error>
+    safeScriptFile(
+        const std::filesystem::path &path,
+        BytecodeTrust bytecodeTrust = BytecodeTrust::untrusted);
+
     /// @brief Registers a C++ callable as a global Luau function.
     ///
     /// The callable takes zero or more supported values by value, or
@@ -175,6 +245,9 @@ class State {
     /// Exceptions from the callable and errors returned by std::expected are
     /// raised as Luau errors. The resulting Error from a Function call
     /// includes the Luau traceback.
+    ///
+    /// In a sandboxed State, registered functions are added to the protected
+    /// base globals and are visible to sandbox environments.
     ///
     /// @tparam Callable A callable with a non-overloaded, non-generic
     /// `operator()`.
@@ -265,6 +338,10 @@ class State {
     /// so that the logic lives in the source file and not in the header.
     /// @param libraries The libraries to open, may contain duplicates.
     void openLibrariesImpl(std::span<const Library> libraries);
+
+    /// @brief Loads and executes already-compiled Luau bytecode.
+    ScriptResult runBytecode(lua_State *state, std::string_view bytecode,
+                             std::string_view chunkName);
 
     /// @brief Stores a callback in the Luau globals table.
     /// @param name The global name to register.

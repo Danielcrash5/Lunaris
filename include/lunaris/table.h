@@ -123,6 +123,8 @@ class TableField {
     /// @return The type. Type::nil if the field is not set.
     /// @throws Error with ErrorKind::state if the State is closed.
     /// @throws Error with ErrorKind::runtime if a Luau metamethod raises.
+    /// @throws Error with ErrorKind::timeout if this State's sandbox execution
+    /// limit is exceeded.
     [[nodiscard]] Type type() const;
 
     /// @brief Gets the field as the requested C++ type.
@@ -137,6 +139,8 @@ class TableField {
     /// an integer field value is not a whole number.
     /// @throws Error with ErrorKind::range if a field value is out of range.
     /// @throws Error with ErrorKind::runtime if a Luau metamethod raises.
+    /// @throws Error with ErrorKind::timeout if this State's sandbox execution
+    /// limit is exceeded.
     /// @throws std::bad_alloc if copying a string or Buffer runs out of memory.
     template <GettableValue T> [[nodiscard]] T get() const {
         return detail::readValue<T>(Reader{*this});
@@ -154,6 +158,8 @@ class TableField {
     /// @throws Error with ErrorKind::state if the State is closed.
     /// @throws Error with ErrorKind::runtime if a Luau metamethod raises or
     /// the table is read-only.
+    /// @throws Error with ErrorKind::timeout if this State's sandbox execution
+    /// limit is exceeded.
     /// @throws Error with ErrorKind::range if an integer value is outside
     /// ±(2^53 - 1).
     /// @throws Error with ErrorKind::type if value is a null string pointer.

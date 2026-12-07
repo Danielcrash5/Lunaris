@@ -51,6 +51,15 @@ Tests and examples are only built when Lunaris is the top-level project.
 lunaris::State state; // owns a Luau state and closes it on destruction
 ```
 
+`scriptFile()` and `safeScriptFile()` run `.lua` and `.luau` source files.
+Loading `.luac` bytecode requires explicitly passing
+`lunaris::BytecodeTrust::trusted`; only load bytecode from a trusted source.
+
+Use `lunaris::State(lunaris::SandboxOptions{})` for an isolated State with
+default CPU and Luau-heap limits. The default `State()` remains unsandboxed.
+`lunaris::kb(n)`, `lunaris::mb(n)`, and `lunaris::gb(n)` convert binary
+sizes to bytes for values such as `memoryLimitBytes`.
+
 ## Third-party code
 
 - Luau, MIT license, version in `thirdparty/luau/VERSION.md`

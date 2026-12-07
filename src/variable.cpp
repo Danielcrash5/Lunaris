@@ -105,7 +105,8 @@ std::string errorValueMessage(lua_State *state, int index) {
 
 void checkStack(lua_State *state, int slots) {
     if (lua_checkstack(state, slots) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
 }
 

@@ -170,14 +170,21 @@ Result getTableFieldValue(
     Converter converter) {
     lua_State *state = requireOpenState(tableReference);
     if (lua_checkstack(state, 3) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
     lua_pushcfunction(state, protectedGetTableField, "lunaris get table field");
     pushPointer(state, tableReference.get());
     pushPointer(state, &key);
+    detail::ExecutionScope executionScope(*tableReference->stateContext());
     const int status = lua_pcall(state, 2, 1, 0);
+    if (executionScope.timedOut()) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::timeout,
+            .message = "lunaris: CPU time limit exceeded"});
+    }
     if (status != LUA_OK) {
         throwLuaError(state, status);
     }
@@ -197,7 +204,8 @@ void setTableFieldValue(
     const detail::TableKey &key, const void *value, SetKind kind) {
     lua_State *state = requireOpenState(tableReference);
     if (lua_checkstack(state, 5) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
@@ -206,7 +214,13 @@ void setTableFieldValue(
     pushPointer(state, &key);
     pushPointer(state, value);
     lua_pushinteger(state, static_cast<int>(kind));
+    detail::ExecutionScope executionScope(*tableReference->stateContext());
     const int status = lua_pcall(state, 4, 0, 0);
+    if (executionScope.timedOut()) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::timeout,
+            .message = "lunaris: CPU time limit exceeded"});
+    }
     if (status != LUA_OK) {
         throwLuaError(state, status);
     }

@@ -91,7 +91,8 @@ Coroutine::resumeImpl(std::span<const Function::Argument> arguments) {
     const int argumentCount = static_cast<int>(arguments.size());
     if (lua_checkstack(state, argumentCount + 4) == 0 ||
         (argumentCount > 0 && lua_checkstack(m_thread, argumentCount) == 0)) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
@@ -107,7 +108,13 @@ Coroutine::resumeImpl(std::span<const Function::Argument> arguments) {
         lua_xmove(state, m_thread, 1);
     }
 
+    detail::ExecutionScope executionScope(*m_stateContext);
     const int resumeStatus = lua_resume(m_thread, state, argumentCount);
+    if (executionScope.timedOut()) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::timeout,
+            .message = "lunaris: CPU time limit exceeded"});
+    }
     if (resumeStatus != LUA_OK && resumeStatus != LUA_YIELD) {
         throwCoroutineError(m_thread, resumeStatus);
     }

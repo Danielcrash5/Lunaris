@@ -7,6 +7,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <cstdlib>
 #include <memory>
 #include <new>
 #include <stdexcept>
@@ -80,7 +81,8 @@ int createUserTypeMetatable(lua_State *state) {
 
 void initializeUserTypeMetatable(lua_State *state, int tag) {
     if (lua_checkstack(state, 2) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const StackGuard stackGuard(state);
     lua_pushcfunction(state, createUserTypeMetatable,
@@ -105,9 +107,28 @@ void initializeUserTypeMetatable(lua_State *state, int tag) {
 
 } // namespace
 
-StateContext::StateContext() : m_luaState(luaL_newstate()) {
+StateContext::StateContext() {
+    m_luaState.reset(lua_newstate(&StateContext::allocate, this));
     if (!m_luaState) {
         throw std::bad_alloc();
+    }
+}
+
+StateContext::StateContext(std::chrono::milliseconds cpuTimeLimit,
+                           std::size_t memoryLimitBytes)
+    : m_memoryLimitBytes(memoryLimitBytes), m_cpuTimeLimit(cpuTimeLimit) {
+    if (cpuTimeLimit <= std::chrono::milliseconds::zero() ||
+        memoryLimitBytes == 0) {
+        throw std::invalid_argument(
+            "lunaris: sandbox limits must be greater than zero");
+    }
+
+    m_luaState.reset(lua_newstate(&StateContext::allocate, this));
+    if (!m_luaState) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::memory,
+            .message = "lunaris: memory limit is too small to create the "
+                       "sandbox State"});
     }
 }
 
@@ -121,6 +142,80 @@ lua_State *StateContext::luaState() const noexcept {
 
 bool StateContext::isOpen() const noexcept {
     return m_luaState != nullptr;
+}
+
+bool StateContext::isSandboxed() const noexcept {
+    return m_sandboxed;
+}
+
+void StateContext::activateSandbox() noexcept {
+    m_sandboxed = true;
+    lua_Callbacks *callbacks = lua_callbacks(m_luaState.get());
+    callbacks->userdata = this;
+    callbacks->interrupt = &StateContext::interrupt;
+    callbacks->userthread = &StateContext::sandboxThread;
+}
+
+bool StateContext::checkExecutionDeadline() noexcept {
+    if (!m_deadline || std::chrono::steady_clock::now() < *m_deadline) {
+        return false;
+    }
+    m_timedOut = true;
+    return true;
+}
+
+bool StateContext::executionTimedOut() const noexcept {
+    return m_timedOut;
+}
+
+void *StateContext::allocate(void *userData, void *pointer,
+                            std::size_t oldSize,
+                            std::size_t newSize) noexcept {
+    auto &context = *static_cast<StateContext *>(userData);
+    if (newSize == 0) {
+        std::free(pointer);
+        if (context.m_memoryLimitBytes != 0 && pointer != nullptr) {
+            context.m_allocatedBytes =
+                oldSize <= context.m_allocatedBytes
+                    ? context.m_allocatedBytes - oldSize
+                    : 0;
+        }
+        return nullptr;
+    }
+
+    std::size_t retainedBytes = context.m_allocatedBytes;
+    if (context.m_memoryLimitBytes != 0) {
+        if (pointer != nullptr) {
+            if (oldSize > retainedBytes) {
+                return nullptr;
+            }
+            retainedBytes -= oldSize;
+        }
+        if (retainedBytes > context.m_memoryLimitBytes ||
+            newSize > context.m_memoryLimitBytes - retainedBytes) {
+            return nullptr;
+        }
+    }
+
+    void *result = std::realloc(pointer, newSize);
+    if (result != nullptr && context.m_memoryLimitBytes != 0) {
+        context.m_allocatedBytes = retainedBytes + newSize;
+    }
+    return result;
+}
+
+void StateContext::interrupt(lua_State *state, int) {
+    auto *context =
+        static_cast<StateContext *>(lua_callbacks(state)->userdata);
+    if (context != nullptr && context->checkExecutionDeadline()) {
+        luaL_error(state, "%s", "lunaris: CPU time limit exceeded");
+    }
+}
+
+void StateContext::sandboxThread(lua_State *parent, lua_State *thread) {
+    if (parent != nullptr) {
+        luaL_sandboxthread(thread);
+    }
 }
 
 int StateContext::registerUserType(const std::type_info &type,
@@ -197,6 +292,40 @@ std::string_view StateContext::userTypeName(int tag) const noexcept {
 
 void StateContext::close() noexcept {
     m_luaState.reset();
+}
+
+ExecutionScope::ExecutionScope(StateContext &context) noexcept
+    : m_context(context), m_previousDeadline(context.m_deadline),
+      m_previousTimedOut(context.m_timedOut),
+      m_active(context.m_sandboxed) {
+    if (!m_active) {
+        return;
+    }
+
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point now = Clock::now();
+    const auto remaining =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            Clock::time_point::max() - now);
+    if (context.m_cpuTimeLimit >= remaining) {
+        context.m_deadline = Clock::time_point::max();
+    } else {
+        context.m_deadline =
+            now + std::chrono::duration_cast<Clock::duration>(
+                      context.m_cpuTimeLimit);
+    }
+    context.m_timedOut = false;
+}
+
+ExecutionScope::~ExecutionScope() {
+    if (m_active) {
+        m_context.m_deadline = m_previousDeadline;
+        m_context.m_timedOut = m_previousTimedOut;
+    }
+}
+
+bool ExecutionScope::timedOut() const noexcept {
+    return m_active && m_context.m_timedOut;
 }
 
 } // namespace lunaris::detail

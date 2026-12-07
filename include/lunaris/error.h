@@ -10,7 +10,9 @@ namespace lunaris {
 enum class ErrorKind : std::uint8_t {
     compile, ///< Compilation error.
     runtime, ///< Runtime error.
+    io,      ///< A script file could not be opened or read.
     memory,  ///< The Luau state ran out of memory.
+    timeout, ///< A script exceeded its configured wall-time limit.
     state,   ///< The State the object belongs to is closed or invalid.
     type,    ///< The value is not of the expected type.
     range,   ///< The value is of the expected type but outside the range the

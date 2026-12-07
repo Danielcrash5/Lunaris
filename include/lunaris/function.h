@@ -56,6 +56,8 @@ class Function {
     /// @param args The values passed to the Luau function.
     /// @return The values returned by the function.
     /// @throws Error with ErrorKind::runtime if the function raises an error.
+    /// @throws Error with ErrorKind::timeout if this State's sandbox execution
+    /// limit is exceeded.
     /// @throws Error with ErrorKind::memory if the Luau state runs out of
     /// memory.
     /// @throws Error with ErrorKind::state if the State is closed.

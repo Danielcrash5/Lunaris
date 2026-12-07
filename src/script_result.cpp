@@ -35,7 +35,8 @@ template <typename T, typename Converter>
 T getReferencedValue(lua_State *state, int reference, int expectedLuaType,
                      const char *expectedName, Converter converter) {
     if (lua_checkstack(state, 1) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
@@ -81,7 +82,8 @@ Type ScriptResult::type(std::uint32_t index) const {
             .message = "lunaris: the State of this ScriptResult is closed"});
     }
     if (lua_checkstack(luaState, 1) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     lua_getref(luaState, m_references[index]);
     const int luaType = lua_type(luaState, -1);

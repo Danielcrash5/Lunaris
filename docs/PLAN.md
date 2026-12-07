@@ -4,8 +4,9 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** Sandbox (Tabellenzeile 9, 0.4).
-Tabellenzeilen 1–8 (0.1–0.3) sind fertig.
+**Nächster Schritt:** 0.4 für den Release vorbereiten (Version und Tag).
+Tabellenzeilen 1–9 (0.1–0.4) sind implementiert; 0.4 bleibt bis zum Release
+offen.
 
 ## Zielsatz
 
@@ -210,24 +211,28 @@ Zeile 9 ist 0.4. Zeile 10 ist für 0.6 vorgesehen.
 
 ## 0.4 fertig, wenn
 
-- [ ] Sandbox ist explizit aktivierbar; der bisherige globale Modus bleibt
-      Standard
-- [ ] Sandbox-Umgebungen und Sandbox-Threads schützen Globals und Bibliotheken;
-      standardmäßig offen sind `base`, `coroutine`, `table`, `string`, `math`,
-      `utf8`, `bit32`, `buffer` und `vector`; `os` und `debug` bleiben zu
-- [ ] Ein konfigurierbares Wandzeitbudget in Millisekunden gilt pro
-      Script-Ausführung; der Interrupt stoppt Luau-Code, kann aber einen
+- [x] `State(SandboxOptions)` aktiviert die Sandbox; `State()` bleibt im
+      bisherigen globalen Modus. Sandbox-Defaults: 30 ms CPU-Zeit pro
+      Ausführung und 2 GB (2'000'000'000 Bytes) Luau-Heap, beide
+      überschreibbar.
+- [x] Sandbox-States öffnen standardmäßig `base`, `coroutine`, `table`,
+      `string`, `math`, `utf8`, `bit32`, `buffer` und `vector`; `os` und
+      `debug` bleiben zu. Jede Script-Ausführung erhält im selben Luau-State
+      ein eigenes Sandbox-Thread-Environment.
+- [x] Sandbox-Umgebungen und Sandbox-Threads schützen Globals und Bibliotheken;
+      CPU-Zeitbudgets gelten für `script`, Datei-Scripts, `Function::call` und
+      `Coroutine::resume`. Der Interrupt stoppt Luau-Code, kann aber einen
       laufenden C++-Callback nicht unterbrechen; Überschreitungen ergeben
-      `ErrorKind::timeout`, sobald die Kontrolle zu Luau zurückkehrt
-- [ ] `scriptFile` und `safeScriptFile` unterstützen `.lua`- und
+      `ErrorKind::timeout`, sobald die Kontrolle zu Luau zurückkehrt.
+- [x] `scriptFile` und `safeScriptFile` unterstützen `.lua`- und
       `.luau`-Quelltext sowie explizit trusted `.luac`-Bytecode;
       I/O-Fehler ergeben `ErrorKind::io`, nicht unterstützte Endungen
       `std::invalid_argument`
-- [ ] Konfigurierbare Speicherlimits begrenzen den Luau-State und melden
+- [x] Konfigurierbare Speicherlimits begrenzen den Luau-State und melden
       Speichermangel als `ErrorKind::memory`
-- [ ] Tests belegen Isolation, Schutz und beide Limits; globaler Modus bleibt
+- [x] Tests belegen Isolation, Schutz und beide Limits; globaler Modus bleibt
       unverändert
-- [ ] Beispiel, Tests und Doxygen-Kommentare
+- [x] Beispiel, Tests und Doxygen-Kommentare
 - [ ] `project(Lunaris VERSION 0.4.0)` und Git-Tag `v0.4.0`
 
 ## Roadmap nach 0.4 (vorläufig)
@@ -238,6 +243,7 @@ Phasen werden vor deren Start konkretisiert.
 ### 0.5 – C++-Bindings und UserTypes
 
 - Overloads für `setFunction` und UserType-Member-Bindings
+- Konfigurierbarer Allocator-Callback für die Luau-VM
 - UserType-Properties mit Gettern/Settern und read-only Properties
 - Explizite Shared-Ownership-Unterstützung für UserTypes
 - Zusätzliche Standardtypen, zunächst Enums, `std::optional` und `std::variant`

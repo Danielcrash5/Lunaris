@@ -5,7 +5,10 @@ add_executable(LunarisTests
     state_context.test.cpp
     libraries.test.cpp
     error.test.cpp
+    size.test.cpp
     script.test.cpp
+    script_file.test.cpp
+    sandbox.test.cpp
     script_details.test.cpp
     script_traceback.test.cpp
     script_get.test.cpp

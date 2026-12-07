@@ -69,6 +69,8 @@ class Coroutine {
     /// @throws Error with ErrorKind::state if the State is closed.
     /// @throws Error with ErrorKind::runtime if the coroutine fails or is
     /// resumed after it has finished.
+    /// @throws Error with ErrorKind::timeout if this State's sandbox execution
+    /// limit is exceeded.
     /// @throws Error with ErrorKind::memory if the Luau state runs out of
     /// memory.
     /// @throws Error with ErrorKind::range if an integer argument is outside

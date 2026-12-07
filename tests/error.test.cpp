@@ -130,7 +130,9 @@ TEST(ErrorTest, LineNumberKeepsTheLargestValue) {
 
 TEST(ErrorTest, EveryKindCanBeStoredAndRead) {
     for (const ErrorKind kind :
-         {ErrorKind::compile, ErrorKind::runtime, ErrorKind::memory}) {
+         {ErrorKind::compile, ErrorKind::runtime, ErrorKind::io,
+          ErrorKind::memory, ErrorKind::timeout, ErrorKind::state,
+          ErrorKind::type, ErrorKind::range}) {
         const Error error(ErrorDetails{.kind = kind});
 
         EXPECT_EQ(error.kind(), kind);

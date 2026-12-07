@@ -2,7 +2,10 @@
 
 #include <lua.h>
 
+#include <chrono>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <typeindex>
@@ -26,6 +29,9 @@ class StateContext {
     /// @brief Creates a new Luau state.
     /// @throws std::bad_alloc if the state could not be created.
     StateContext();
+    /// @brief Creates a Luau state with a wall-time and heap limit.
+    StateContext(std::chrono::milliseconds cpuTimeLimit,
+                 std::size_t memoryLimitBytes);
 
     /// @brief Destroys the Luau state if it is still open.
     ~StateContext();
@@ -52,6 +58,16 @@ class StateContext {
     /// @brief Checks if the Luau state is open.
     /// @return True if the state is open, false otherwise.
     [[nodiscard]] bool isOpen() const noexcept;
+    [[nodiscard]] bool isSandboxed() const noexcept;
+
+    /// @brief Installs callbacks for sandbox thread environments and limits.
+    void activateSandbox() noexcept;
+
+    /// @brief Returns true and records a timeout if the active deadline passed.
+    [[nodiscard]] bool checkExecutionDeadline() noexcept;
+
+    /// @brief Checks whether the active execution exceeded its deadline.
+    [[nodiscard]] bool executionTimedOut() const noexcept;
 
     /// @brief Registers a C++ type and assigns it a Luau userdata tag.
     /// @param type The C++ type information.
@@ -76,10 +92,17 @@ class StateContext {
 
   private:
     friend class ::lunaris::State;
+    friend class ExecutionScope;
 
     /// @brief Closes the Luau state. After calling this method, the state is
     /// closed and luaState() returns nullptr. Calling it again has no effect.
     void close() noexcept;
+
+    static void *allocate(void *userData, void *pointer, std::size_t oldSize,
+                          std::size_t newSize) noexcept;
+
+    static void interrupt(lua_State *state, int gc);
+    static void sandboxThread(lua_State *parent, lua_State *thread);
 
     /// @brief A deleter for lua_State that calls lua_close when the unique_ptr
     /// is destroyed.
@@ -93,9 +116,35 @@ class StateContext {
 
     /// @brief A unique_ptr that owns the lua_State and uses LuaDeleter to close
     /// it when destroyed.
+    std::size_t m_memoryLimitBytes = 0;
+    std::size_t m_allocatedBytes = 0;
+    std::chrono::milliseconds m_cpuTimeLimit{};
+    std::optional<std::chrono::steady_clock::time_point> m_deadline;
+    bool m_timedOut = false;
+    bool m_sandboxed = false;
     std::unique_ptr<lua_State, LuaDeleter> m_luaState;
     std::vector<std::string> m_userTypeNames;
     std::unordered_map<std::type_index, int> m_userTypeTags;
+};
+
+/// @brief Installs a per-operation deadline while a VM call is in progress.
+class ExecutionScope {
+  public:
+    explicit ExecutionScope(StateContext &context) noexcept;
+    ~ExecutionScope();
+
+    ExecutionScope(const ExecutionScope &) = delete;
+    ExecutionScope &operator=(const ExecutionScope &) = delete;
+    ExecutionScope(ExecutionScope &&) = delete;
+    ExecutionScope &operator=(ExecutionScope &&) = delete;
+
+    [[nodiscard]] bool timedOut() const noexcept;
+
+  private:
+    StateContext &m_context;
+    std::optional<std::chrono::steady_clock::time_point> m_previousDeadline;
+    bool m_previousTimedOut;
+    bool m_active;
 };
 
 } // namespace lunaris::detail

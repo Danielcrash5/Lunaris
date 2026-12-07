@@ -7,6 +7,8 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <new>
 #include <optional>
@@ -89,6 +91,11 @@ void openByMask(lua_State *state, std::uint16_t mask) {
 int createCoroutineThread(lua_State *state) {
     lua_newthread(state);
     return 1;
+}
+
+int applySandbox(lua_State *state) {
+    luaL_sandbox(state);
+    return 0;
 }
 
 int rawSetFunctionGlobal(lua_State *state) {
@@ -205,9 +212,75 @@ std::optional<std::uint32_t> compileLineNumber(std::string_view message,
 
 // The message Luau gives when it runs out of memory.
 constexpr std::string_view outOfMemoryMessage = "not enough memory";
+
+std::string pathToUtf8(const std::filesystem::path &path) {
+    const std::u8string utf8Path = path.generic_u8string();
+    return {reinterpret_cast<const char *>(utf8Path.data()), utf8Path.size()};
+}
+
+[[noreturn]] void throwFileError(std::string_view operation,
+                                 std::string_view path) {
+    throw Error(ErrorDetails{
+        .kind = ErrorKind::io,
+        .message = "lunaris: could not " + std::string(operation) +
+                   " script file '" + std::string(path) + "'",
+        .chunkName = std::string(path)});
+}
+
+std::string readScriptFile(const std::filesystem::path &path,
+                           std::string_view pathText) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open()) {
+        throwFileError("open", pathText);
+    }
+
+    std::string contents;
+    std::array<char, 4096> buffer{};
+    while (file) {
+        file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        contents.append(buffer.data(),
+                        static_cast<std::size_t>(file.gcount()));
+    }
+    if (file.bad()) {
+        throwFileError("read", pathText);
+    }
+    return contents;
+}
 } // namespace
 
 State::State() : m_context(std::make_shared<detail::StateContext>()) {
+}
+
+State::State(SandboxOptions options)
+    : m_context(std::make_shared<detail::StateContext>(
+          options.cpuTimeLimit, options.memoryLimitBytes)) {
+    try {
+        openLibraries(Library::base, Library::coroutine, Library::table,
+                      Library::string, Library::math, Library::utf8,
+                      Library::bit32, Library::buffer, Library::vector);
+    } catch (const std::bad_alloc &) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::memory,
+            .message = "lunaris: sandbox memory limit was exceeded while "
+                       "opening libraries"});
+    }
+    lua_State *state = m_context->luaState();
+    if (lua_checkstack(state, 1) == 0) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::memory,
+            .message = "lunaris: not enough memory to initialize the sandbox"});
+    }
+    lua_pushcfunction(state, applySandbox, "lunaris initialize sandbox");
+    const int sandboxStatus = lua_pcall(state, 0, 0, 0);
+    if (sandboxStatus != LUA_OK) {
+        const std::string message = detail::errorValueMessage(state, -1);
+        const ErrorKind kind =
+            sandboxStatus == LUA_ERRMEM || message == outOfMemoryMessage
+                ? ErrorKind::memory
+                : ErrorKind::runtime;
+        throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
+    m_context->activateSandbox();
 }
 
 State::~State() {
@@ -240,6 +313,10 @@ std::shared_ptr<detail::StateContext> State::context() const noexcept {
 }
 
 void State::openLibrariesImpl(std::span<const Library> libraries) {
+    if (m_context->isSandboxed()) {
+        throw std::invalid_argument(
+            "lunaris: libraries are fixed for a sandboxed State");
+    }
     // Validate everything first, so that nothing is opened for bad input.
     std::uint16_t mask = 0;
     for (const Library library : libraries) {
@@ -253,6 +330,10 @@ void State::openLibrariesImpl(std::span<const Library> libraries) {
 }
 
 void State::openAllLibraries() {
+    if (m_context->isSandboxed()) {
+        throw std::invalid_argument(
+            "lunaris: libraries are fixed for a sandboxed State");
+    }
     openByMask(m_context->luaState(), allLibrariesMask);
 }
 
@@ -269,7 +350,8 @@ void State::setFunctionImpl(std::string_view name,
     }
 
     if (lua_checkstack(state, 3) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     const std::string globalName(name);
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
@@ -278,7 +360,14 @@ void State::setFunctionImpl(std::string_view name,
                       "lunaris set function global");
     lua_pushlightuserdata(state, const_cast<std::string *>(&globalName));
     lua_pushlightuserdata(state, &callback);
+    const bool sandboxed = m_context->isSandboxed();
+    if (sandboxed) {
+        lua_setreadonly(state, LUA_GLOBALSINDEX, false);
+    }
     const int status = lua_pcall(state, 2, 0, 0);
+    if (sandboxed) {
+        lua_setreadonly(state, LUA_GLOBALSINDEX, true);
+    }
     if (status != LUA_OK) {
         const std::string message = detail::errorValueMessage(state, -1);
         const ErrorKind kind =
@@ -297,7 +386,8 @@ void State::setUserTypeMethodImpl(int tag, std::string_view name,
                                  .message = "lunaris: the State is closed"});
     }
     if (lua_checkstack(state, 5) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     const std::string memberName(name);
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
@@ -331,7 +421,8 @@ void State::setUserTypePropertyImpl(int tag, std::string_view name,
                                  .message = "lunaris: the State is closed"});
     }
     if (lua_checkstack(state, 6) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     const std::string memberName(name);
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
@@ -370,7 +461,8 @@ Coroutine State::createCoroutine(const Function &function) {
             .message = "lunaris: the Function belongs to another State"});
     }
     if (lua_checkstack(state, 2) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
@@ -392,7 +484,8 @@ Coroutine State::createCoroutine(const Function &function) {
     const int reference = lua_ref(state, -1);
     if (lua_checkstack(thread, 1) == 0) {
         lua_unref(state, reference);
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     lua_getref(thread, function.m_reference);
     return {m_context, thread, reference};
@@ -413,22 +506,53 @@ ScriptResult State::script(std::string_view source,
     std::string bytecode = Luau::compile(
         std::string(source), Luau::CompileOptions{}, Luau::ParseOptions{});
 
+    return runBytecode(state, bytecode, chunkName);
+}
+
+ScriptResult State::runBytecode(lua_State *state, std::string_view bytecode,
+                                std::string_view chunkName) {
     std::string luauChunkName = "=";
     luauChunkName.append(chunkName);
 
-    [[maybe_unused]] const detail::StackGuard stackGuard{state};
+    [[maybe_unused]] const detail::StackGuard parentStackGuard{state};
+    lua_State *executionState = state;
+    if (m_context->isSandboxed()) {
+        if (lua_checkstack(state, 2) == 0) {
+            throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                     .message = "lunaris: not enough memory"});
+        }
+        lua_pushcfunction(state, createCoroutineThread,
+                          "lunaris create sandbox thread");
+        const int status = lua_pcall(state, 0, 1, 0);
+        if (status != LUA_OK) {
+            const std::string message = errorValueMessage(state, -1);
+            const ErrorKind kind =
+                status == LUA_ERRMEM || message == outOfMemoryMessage
+                    ? ErrorKind::memory
+                    : ErrorKind::runtime;
+            throw Error(ErrorDetails{.kind = kind, .message = message});
+        }
+        executionState = lua_tothread(state, -1);
+        if (executionState == nullptr) {
+            throw std::logic_error(
+                "lunaris: failed to create a sandbox execution thread");
+        }
+    }
+
+    [[maybe_unused]] const detail::StackGuard stackGuard{executionState};
     const int stackTopBefore = stackGuard.getTop();
 
     RuntimeErrorCapture runtimeError;
     runtimeError.details.kind = ErrorKind::runtime;
     runtimeError.details.chunkName = chunkName;
-    lua_pushlightuserdata(state, &runtimeError);
-    lua_pushcclosure(state, runtimeErrorHandler, "lunaris runtime error", 1);
-    const int errorHandlerIndex = lua_absindex(state, -1);
+    lua_pushlightuserdata(executionState, &runtimeError);
+    lua_pushcclosure(executionState, runtimeErrorHandler,
+                     "lunaris runtime error", 1);
+    const int errorHandlerIndex = lua_absindex(executionState, -1);
 
-    if (luau_load(state, luauChunkName.c_str(), bytecode.data(),
+    if (luau_load(executionState, luauChunkName.c_str(), bytecode.data(),
                   bytecode.size(), LUA_GLOBALSINDEX) != 0) {
-        const std::string message = errorValueMessage(state, -1);
+        const std::string message = errorValueMessage(executionState, -1);
 
         ErrorDetails details;
         details.message = message;
@@ -442,25 +566,38 @@ ScriptResult State::script(std::string_view source,
         throw Error(details);
     }
 
-    const int callStatus = lua_pcall(state, 0, LUA_MULTRET, errorHandlerIndex);
+    detail::ExecutionScope executionScope(*m_context);
+    const int callStatus =
+        lua_pcall(executionState, 0, LUA_MULTRET, errorHandlerIndex);
+    if (executionScope.timedOut()) {
+        ErrorDetails details;
+        details.kind = ErrorKind::timeout;
+        details.message = runtimeError.captured
+                              ? runtimeError.details.message
+                              : "lunaris: CPU time limit exceeded";
+        details.chunkName = chunkName;
+        details.traceback = runtimeError.details.traceback;
+        details.lineNumber = runtimeError.details.lineNumber;
+        throw Error(details);
+    }
     if (callStatus == LUA_ERRMEM) {
         // Luau does not call the message handler when it is out of memory.
         ErrorDetails details;
         details.kind = ErrorKind::memory;
-        details.message = errorValueMessage(state, -1);
+        details.message = errorValueMessage(executionState, -1);
         details.chunkName = chunkName;
         throw Error(details);
     }
     if (callStatus != LUA_OK) {
         if (!runtimeError.captured) {
-            runtimeError.details.message = errorValueMessage(state, -1);
+            runtimeError.details.message = errorValueMessage(executionState, -1);
         }
         throw Error(runtimeError.details);
     }
 
-    lua_remove(state, errorHandlerIndex);
+    lua_remove(executionState, errorHandlerIndex);
 
-    const int stackTopAfter = lua_gettop(state);
+    const int stackTopAfter = lua_gettop(executionState);
     const int newValuesCount = stackTopAfter - stackTopBefore;
 
     // The result owns each reference as soon as it exists. If lua_ref fails
@@ -468,7 +605,8 @@ ScriptResult State::script(std::string_view source,
     ScriptResult result{m_context, {}};
     result.m_references.reserve(static_cast<std::size_t>(newValuesCount));
     for (int i = 1; i <= newValuesCount; ++i) {
-        result.m_references.push_back(lua_ref(state, stackTopBefore + i));
+        result.m_references.push_back(
+            lua_ref(executionState, stackTopBefore + i));
     }
 
     return result;
@@ -478,6 +616,53 @@ std::expected<ScriptResult, Error>
 State::safeScript(std::string_view source, std::string_view chunkName) {
     try {
         return script(source, chunkName);
+    } catch (const Error &error) {
+        return std::unexpected(error);
+    }
+}
+
+ScriptResult State::scriptFile(const std::filesystem::path &path,
+                               BytecodeTrust bytecodeTrust) {
+    lua_State *state = luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: the State is closed"});
+    }
+
+    if (bytecodeTrust != BytecodeTrust::untrusted &&
+        bytecodeTrust != BytecodeTrust::trusted) {
+        throw std::invalid_argument("lunaris: invalid BytecodeTrust value");
+    }
+
+    const std::string pathText = pathToUtf8(path);
+    if (pathText.find('\0') != std::string::npos) {
+        throw std::invalid_argument("lunaris: script file path has a null byte");
+    }
+
+    const std::filesystem::path extension = path.extension();
+    const bool isSource = extension == ".lua" || extension == ".luau";
+    const bool isBytecode = extension == ".luac";
+    if (!isSource && !isBytecode) {
+        throw std::invalid_argument(
+            "lunaris: script files must use .lua, .luau, or .luac");
+    }
+    if (isBytecode && bytecodeTrust != BytecodeTrust::trusted) {
+        throw std::invalid_argument(
+            "lunaris: loading .luac bytecode requires BytecodeTrust::trusted");
+    }
+
+    const std::string contents = readScriptFile(path, pathText);
+    if (isSource) {
+        return script(contents, pathText);
+    }
+    return runBytecode(state, contents, pathText);
+}
+
+std::expected<ScriptResult, Error>
+State::safeScriptFile(const std::filesystem::path &path,
+                      BytecodeTrust bytecodeTrust) {
+    try {
+        return scriptFile(path, bytecodeTrust);
     } catch (const Error &error) {
         return std::unexpected(error);
     }

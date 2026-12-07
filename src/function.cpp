@@ -107,7 +107,8 @@ ScriptResult Function::callImpl(std::span<const Argument> arguments) const {
     }
     const int argumentCount = static_cast<int>(arguments.size());
     if (lua_checkstack(state, argumentCount + 4) == 0) {
-        throw std::bad_alloc();
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
     }
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
@@ -128,8 +129,17 @@ ScriptResult Function::callImpl(std::span<const Argument> arguments) const {
         }
     }
 
+    detail::ExecutionScope executionScope(*m_stateContext);
     const int status = lua_pcall(state, argumentCount, LUA_MULTRET,
                                  errorHandlerIndex);
+    if (executionScope.timedOut()) {
+        ErrorDetails details = runtimeError.details;
+        details.kind = ErrorKind::timeout;
+        if (!runtimeError.captured) {
+            details.message = "lunaris: CPU time limit exceeded";
+        }
+        throw Error(details);
+    }
     if (status != LUA_OK) {
         throwCallError(state, status, runtimeError);
     }

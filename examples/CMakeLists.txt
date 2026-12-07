@@ -14,6 +14,8 @@ endfunction()
 
 lunaris_add_example(open_libraries)
 lunaris_add_example(script)
+lunaris_add_example(script_file)
+lunaris_add_example(sandbox)
 lunaris_add_example(get_values)
 lunaris_add_example(call_function)
 lunaris_add_example(variable)
