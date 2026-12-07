@@ -423,6 +423,11 @@ class State {
     void setUserTypeMethodImpl(int tag, std::string_view name,
                                std::shared_ptr<detail::Callback> callback);
 
+    /// @brief Installs or extends the public constructor table for a UserType.
+    void setUserTypeConstructorImpl(
+        int tag, std::string_view name,
+        std::shared_ptr<detail::Callback> callback);
+
     /// @brief Installs a property getter and setter into a UserType metatable.
     void setUserTypePropertyImpl(int tag, std::string_view name,
                                  std::shared_ptr<detail::Callback> getter,
@@ -437,6 +442,34 @@ class State {
 /// property() calls while the State remains alive.
 template <typename T> class UserTypeBuilder {
   public:
+    /// @brief Exposes a C++ constructor as `Type.new(...)` in Luau.
+    ///
+    /// Add each overload in the same or a later builder chain. Overloads are
+    /// selected by argument count and exact Luau types.
+    ///
+    /// @tparam Args The supported callback argument types for this constructor.
+    /// @return This builder, for chaining.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::invalid_argument if this signature is already registered.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    template <typename... Args>
+        requires std::constructible_from<T, Args...> &&
+                 detail::CallbackCallable<
+                     detail::UserTypeConstructorAdapter<T, Args...>>
+    UserTypeBuilder &constructor() {
+        const int tag = m_state->template requireUserTypeTag<T>();
+        using Adapter = detail::UserTypeConstructorAdapter<T, Args...>;
+        using Model = detail::CallbackModel<Adapter>;
+        auto callback =
+            std::make_shared<Model>(m_state->m_context, Adapter{});
+        m_state->setUserTypeConstructorImpl(
+            tag, m_state->m_context->userTypeName(tag), std::move(callback));
+        return *this;
+    }
+
     /// @brief Binds a C++ member function, callable from Luau as
     /// `value:name(...)`.
     ///

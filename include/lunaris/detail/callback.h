@@ -428,6 +428,14 @@ struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) const & noexcept> {
     Return (Owner::*method)(Args...) const & noexcept;
 };
 
+template <typename T, typename... Args> struct UserTypeConstructorAdapter {
+    T operator()(Args... args) const
+        requires std::constructible_from<T, Args...>
+    {
+        return T(std::forward<Args>(args)...);
+    }
+};
+
 template <typename T, typename Getter, typename = void>
 struct IsUserTypePropertyGetter : std::false_type {};
 
@@ -807,6 +815,11 @@ class OverloadCallback final : public Callback {
 
     std::span<const CallbackParameter> parameters() const noexcept override {
         return {};
+    }
+
+    [[nodiscard]] const std::vector<CallbackHandle> &
+    callbacks() const noexcept {
+        return m_callbacks;
     }
 
     int invoke(lua_State *state) override {

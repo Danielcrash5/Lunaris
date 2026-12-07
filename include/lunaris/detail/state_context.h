@@ -19,6 +19,8 @@ class State;
 
 namespace lunaris::detail {
 
+class Callback;
+
 /// @brief Owns a Luau state and closes it when destroyed. Not part of the
 /// public API.
 ///
@@ -96,6 +98,13 @@ class StateContext {
     /// @return The registered name, or an empty view if the tag is unknown.
     [[nodiscard]] std::string_view userTypeName(int tag) const noexcept;
 
+    /// @brief Returns the constructor overload set registered for a type.
+    [[nodiscard]] std::shared_ptr<Callback>
+    userTypeConstructor(int tag) const;
+
+    /// @brief Stores the constructor overload set for a type.
+    void setUserTypeConstructor(int tag, std::shared_ptr<Callback> callback);
+
   private:
     friend class ::lunaris::State;
     friend class ExecutionScope;
@@ -134,6 +143,7 @@ class StateContext {
     std::unique_ptr<lua_State, LuaDeleter> m_luaState;
     std::vector<std::string> m_userTypeNames;
     std::unordered_map<std::type_index, int> m_userTypeTags;
+    std::unordered_map<int, std::shared_ptr<Callback>> m_userTypeConstructors;
 };
 
 /// @brief Installs a per-operation deadline while a VM call is in progress.

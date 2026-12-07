@@ -11,6 +11,12 @@ struct Point {
     double x;
     double y;
 
+    explicit Point(double value) : x(value), y(0) {
+    }
+
+    Point(double xValue, double yValue) : x(xValue), y(yValue) {
+    }
+
     void translate(double deltaX, double deltaY) {
         x += deltaX;
         y += deltaY;
@@ -49,6 +55,8 @@ int main() {
     try {
         lunaris::State state;
         state.registerUserType<Point>("Point")
+            .constructor<double>()
+            .constructor<double, double>()
             .method(
                 "translate",
                 static_cast<void (Point::*)(double)>(&Point::translate),
@@ -63,15 +71,18 @@ int main() {
         });
 
         //! [roundtrip usertype]
-        const auto result = state.script("local point = makePoint()\n"
-                                         "point.x = 1\n"
-                                         "point.y = 2\n"
+        const auto result = state.script("local point = Point.new(1, 2)\n"
                                          "point:translate(2, 2)\n"
                                          "point.radius = 10\n"
-                                         "return point.distance");
+                                         "local shared = makePoint()\n"
+                                         "shared.x = 3\n"
+                                         "shared.y = 4\n"
+                                         "return point.distance, "
+                                         "shared.distance");
         //! [roundtrip usertype]
 
-        if (result.get<double>(0) != 10.0) {
+        if (result.size() != 2 || result.get<double>(0) != 10.0 ||
+            result.get<double>(1) != 5.0) {
             std::cerr << "Unexpected UserType result\n";
             return 1;
         }

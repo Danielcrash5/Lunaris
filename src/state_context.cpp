@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <typeindex>
+#include <utility>
 
 namespace lunaris::detail {
 namespace {
@@ -330,7 +331,19 @@ std::string_view StateContext::userTypeName(int tag) const noexcept {
     return m_userTypeNames[static_cast<std::size_t>(tag)];
 }
 
+std::shared_ptr<Callback> StateContext::userTypeConstructor(int tag) const {
+    const auto constructor = m_userTypeConstructors.find(tag);
+    return constructor == m_userTypeConstructors.end() ? nullptr
+                                                        : constructor->second;
+}
+
+void StateContext::setUserTypeConstructor(int tag,
+                                          std::shared_ptr<Callback> callback) {
+    m_userTypeConstructors.insert_or_assign(tag, std::move(callback));
+}
+
 void StateContext::close() noexcept {
+    m_userTypeConstructors.clear();
     m_luaState.reset();
 }
 

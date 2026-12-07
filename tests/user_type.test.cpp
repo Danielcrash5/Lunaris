@@ -70,6 +70,18 @@ struct CustomProperties {
     }
 };
 
+struct Constructible {
+    std::string kind;
+    int value;
+
+    explicit Constructible(int input) : kind("integer"), value(input) {
+    }
+
+    explicit Constructible(std::string input)
+        : kind("string"), value(static_cast<int>(input.size())) {
+    }
+};
+
 struct OverloadCounter {
     int value;
 
@@ -179,6 +191,37 @@ TEST(UserTypeTest, RejectsEmptySharedPointerReturn) {
     EXPECT_EQ(result.error().kind(), ErrorKind::runtime);
     EXPECT_EQ(result.error().what(),
               std::string("lunaris: callback returned an empty shared_ptr"));
+}
+
+TEST(UserTypeTest, ExposesOverloadedConstructorsAsTypeNew) {
+    State state;
+    state.registerUserType<Constructible>("Constructible")
+        .property("kind", &Constructible::kind)
+        .property("value", &Constructible::value)
+        .constructor<int>()
+        .constructor<std::string>();
+
+    const auto result = state.script(
+        "local integer = Constructible.new(42)\n"
+        "local string = Constructible.new('hello')\n"
+        "return integer.kind, integer.value, string.kind, string.value");
+
+    ASSERT_EQ(result.size(), 4U);
+    EXPECT_EQ(result.get<std::string>(0), "integer");
+    EXPECT_EQ(result.get<int>(1), 42);
+    EXPECT_EQ(result.get<std::string>(2), "string");
+    EXPECT_EQ(result.get<int>(3), 5);
+}
+
+TEST(UserTypeTest, RejectsDuplicateConstructorSignaturesAndGlobalNames) {
+    State state;
+    auto userType = state.registerUserType<Constructible>("Constructible");
+    EXPECT_THROW(userType.constructor<int>().constructor<double>(),
+                 std::invalid_argument);
+
+    state.setFunction("Occupied", [] {});
+    auto occupied = state.registerUserType<OverloadCounter>("Occupied");
+    EXPECT_THROW(occupied.constructor<int>(), std::invalid_argument);
 }
 
 TEST(UserTypeTest, RequiresRegistrationBeforeBindingCallback) {

@@ -115,6 +115,38 @@ int rawSetFunctionGlobal(lua_State *state) {
     return 0;
 }
 
+int rawSetUserTypeConstructorGlobal(lua_State *state) {
+    const auto *name =
+        static_cast<const std::string *>(lua_touserdata(state, 1));
+    const auto *callback =
+        static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 2));
+    const bool updateExisting = lua_toboolean(state, 3) != 0;
+    lua_pushlstring(state, name->data(), name->size());
+    lua_rawget(state, LUA_GLOBALSINDEX);
+    if (!lua_isnil(state, -1)) {
+        if (!updateExisting) {
+            lua_pushboolean(state, true);
+            return 1;
+        }
+        if (lua_istable(state, -1)) {
+            lua_pushstring(state, "new");
+            detail::pushCallbackClosure(state, *callback);
+            lua_rawset(state, -3);
+            lua_pushboolean(state, false);
+            return 1;
+        }
+    }
+    lua_pop(state, 1);
+    lua_pushlstring(state, name->data(), name->size());
+    lua_createtable(state, 0, 1);
+    lua_pushstring(state, "new");
+    detail::pushCallbackClosure(state, *callback);
+    lua_rawset(state, -3);
+    lua_rawset(state, LUA_GLOBALSINDEX);
+    lua_pushboolean(state, false);
+    return 1;
+}
+
 bool userTypeMemberExists(lua_State *state, int tag, const std::string &name) {
     const int top = lua_gettop(state);
     lua_getuserdatametatable(state, tag);
@@ -467,6 +499,65 @@ void State::setUserTypeMethodImpl(int tag, std::string_view name,
         throw std::invalid_argument(
             "lunaris: this UserType member name is already bound");
     }
+}
+
+void State::setUserTypeConstructorImpl(
+    int tag, std::string_view name,
+    std::shared_ptr<detail::Callback> callback) {
+    lua_State *state = luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: the State is closed"});
+    }
+    m_context->checkAllocatorFailure();
+    if (lua_checkstack(state, 4) == 0) {
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
+    }
+
+    std::vector<std::shared_ptr<detail::Callback>> callbacks;
+    const auto current = m_context->userTypeConstructor(tag);
+    if (current) {
+        const auto *overload =
+            dynamic_cast<const detail::OverloadCallback *>(current.get());
+        if (overload == nullptr) {
+            throw std::logic_error(
+                "lunaris: invalid UserType constructor registration");
+        }
+        callbacks = overload->callbacks();
+    }
+    callbacks.push_back(std::move(callback));
+    auto overload = std::make_shared<detail::OverloadCallback>(
+        std::move(callbacks), m_context);
+
+    const std::string typeName(name);
+    [[maybe_unused]] const detail::StackGuard stackGuard(state);
+    lua_pushcfunction(state, rawSetUserTypeConstructorGlobal,
+                      "lunaris set UserType constructor");
+    lua_pushlightuserdata(state, const_cast<std::string *>(&typeName));
+    lua_pushlightuserdata(state, &overload);
+    lua_pushboolean(state, current != nullptr);
+    const bool sandboxed = m_context->isSandboxed();
+    if (sandboxed) {
+        lua_setreadonly(state, LUA_GLOBALSINDEX, false);
+    }
+    const int status = lua_pcall(state, 3, 1, 0);
+    if (sandboxed) {
+        lua_setreadonly(state, LUA_GLOBALSINDEX, true);
+    }
+    if (status != LUA_OK) {
+        const std::string message = detail::errorValueMessage(state, -1);
+        const ErrorKind kind =
+            status == LUA_ERRMEM || message == outOfMemoryMessage
+                ? ErrorKind::memory
+                : ErrorKind::runtime;
+        throw Error(ErrorDetails{.kind = kind, .message = message});
+    }
+    if (lua_toboolean(state, -1) != 0) {
+        throw std::invalid_argument(
+            "lunaris: UserType constructor name conflicts with a global");
+    }
+    m_context->setUserTypeConstructor(tag, std::move(overload));
 }
 
 void State::setUserTypePropertyImpl(int tag, std::string_view name,
