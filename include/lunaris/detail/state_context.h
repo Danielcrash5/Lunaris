@@ -84,7 +84,6 @@ class StateContext {
     /// @param name The diagnostic name of the type.
     /// @param destructor The userdata destructor for the type.
     /// @return The assigned userdata tag.
-    /// @throws Error if the tag limit has been reached.
     /// @throws std::invalid_argument if the type or name is already registered
     /// incompatibly.
     int registerUserType(const std::type_info &type, std::string_view name,
@@ -99,6 +98,9 @@ class StateContext {
     /// @param tag The userdata tag.
     /// @return The registered name, or an empty view if the tag is unknown.
     [[nodiscard]] std::string_view userTypeName(int tag) const noexcept;
+    [[nodiscard]] std::string_view
+    userTypeName(const std::type_info &type) const noexcept;
+    [[nodiscard]] bool isUserTypeTag(int tag) const noexcept;
 
     /// @brief Registers and validates the underlying values of a C++ enum.
     void registerEnum(const std::type_info &type,
@@ -109,10 +111,11 @@ class StateContext {
 
     /// @brief Returns the constructor overload set registered for a type.
     [[nodiscard]] std::shared_ptr<Callback>
-    userTypeConstructor(int tag) const;
+    userTypeConstructor(const std::type_info &type) const;
 
     /// @brief Stores the constructor overload set for a type.
-    void setUserTypeConstructor(int tag, std::shared_ptr<Callback> callback);
+    void setUserTypeConstructor(const std::type_info &type,
+                                std::shared_ptr<Callback> callback);
 
   private:
     friend class ::lunaris::State;
@@ -152,8 +155,11 @@ class StateContext {
     std::unique_ptr<lua_State, LuaDeleter> m_luaState;
     std::vector<std::string> m_userTypeNames;
     std::unordered_map<std::type_index, int> m_userTypeTags;
-    std::unordered_map<int, std::shared_ptr<Callback>> m_userTypeConstructors;
+    std::unordered_map<std::type_index, std::string> m_userTypeNamesByType;
+    std::unordered_map<std::type_index, std::shared_ptr<Callback>>
+        m_userTypeConstructors;
     std::unordered_map<std::type_index, std::vector<std::int64_t>> m_enumValues;
+    int m_fallbackUserTypeTag = -1;
 };
 
 /// @brief Installs a per-operation deadline while a VM call is in progress.

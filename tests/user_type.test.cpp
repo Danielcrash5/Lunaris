@@ -42,6 +42,9 @@ struct Counter {
 struct FirstType {
     int value;
 
+    explicit FirstType(int initialValue) : value(initialValue) {
+    }
+
     [[nodiscard]] int getValue() const {
         return value;
     }
@@ -49,6 +52,13 @@ struct FirstType {
 
 struct SecondType {
     int value;
+
+    explicit SecondType(int initialValue) : value(initialValue) {
+    }
+
+    [[nodiscard]] int getValue() const {
+        return value;
+    }
 };
 
 struct CustomProperties {
@@ -78,7 +88,9 @@ struct Constructible {
     }
 
     explicit Constructible(std::string input)
-        : kind(std::move(input)), value(static_cast<int>(kind.size())) {
+        : kind("string"),
+          value(static_cast<int>(
+              std::exchange(input, std::string{}).size())) {
     }
 };
 
@@ -395,14 +407,47 @@ TEST(UserTypeTest, ConvertsThrowingMoveConstructionIntoLuauError) {
     (void)lua_gc(state.luaState(), LUA_GCCOLLECT, 0);
 }
 
-TEST(UserTypeTest, ReportsUserdataTagLimit) {
+TEST(UserTypeTest, FallsBackWhenUserdataTagsAreExhausted) {
+    int destructions = 0;
     State state;
     registerLimitedTypes(state, std::make_index_sequence<LUA_UTAG_LIMIT>{});
 
-    try {
-        state.registerUserType<FirstType>("overflow");
-        FAIL() << "State::registerUserType() exceeded LUA_UTAG_LIMIT";
-    } catch (const Error &error) {
-        EXPECT_EQ(error.kind(), ErrorKind::range);
-    }
+    state.registerUserType<FirstType>("FirstType")
+        .method("getValue", &FirstType::getValue)
+        .property("value", &FirstType::value)
+        .constructor<int>();
+    state.registerUserType<SecondType>("SecondType")
+        .method("getValue", &SecondType::getValue)
+        .property("value", &SecondType::value)
+        .constructor<int>();
+    state.registerUserType<Counter>("Counter");
+    state.setFunction("makeCounter", [&] { return Counter(5, &destructions); });
+    state.setFunction("readFirst",
+                      [](const FirstType &value) { return value.value; });
+
+    const auto result = state.script(
+        "local first = FirstType.new(4)\n"
+        "local second = SecondType.new(9)\n"
+        "first.value += 1\n"
+        "second.value += 2\n"
+        "return first.value, first:getValue(), "
+        "second.value, second:getValue()");
+    ASSERT_EQ(result.size(), 4U);
+    EXPECT_EQ(result.get<int>(0), 5);
+    EXPECT_EQ(result.get<int>(1), 5);
+    EXPECT_EQ(result.get<int>(2), 11);
+    EXPECT_EQ(result.get<int>(3), 11);
+
+    const auto mismatch = state.safeScript(
+        "return readFirst(SecondType.new(7))", "fallback_wrong_type");
+    ASSERT_FALSE(mismatch.has_value());
+    EXPECT_EQ(mismatch.error().kind(), ErrorKind::runtime);
+    EXPECT_NE(std::string(mismatch.error().what())
+                  .find("expected usertype 'FirstType', got usertype "
+                        "'SecondType'"),
+              std::string::npos);
+
+    state.script("local item = makeCounter()");
+    (void)lua_gc(state.luaState(), LUA_GCCOLLECT, 0);
+    EXPECT_EQ(destructions, 1);
 }

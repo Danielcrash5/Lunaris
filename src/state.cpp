@@ -147,22 +147,49 @@ int rawSetUserTypeConstructorGlobal(lua_State *state) {
     return 1;
 }
 
-bool userTypeMemberExists(lua_State *state, int tag, const std::string &name) {
+void pushUserTypeMemberTable(lua_State *state, int root,
+                             std::string_view typeName, bool create) {
+    root = lua_absindex(state, root);
+    lua_pushlstring(state, typeName.data(), typeName.size());
+    lua_rawget(state, root);
+    if (!lua_isnil(state, -1) || !create) {
+        return;
+    }
+
+    lua_pop(state, 1);
+    lua_newtable(state);
+    lua_pushlstring(state, typeName.data(), typeName.size());
+    lua_pushvalue(state, -2);
+    lua_rawset(state, root);
+}
+
+bool userTypeMemberExists(lua_State *state, int tag, std::string_view typeName,
+                          const std::string &name) {
     const int top = lua_gettop(state);
     lua_getuserdatametatable(state, tag);
     const int metatable = lua_gettop(state);
 
     lua_rawgetfield(state, metatable, detail::userTypeMethodsKey);
-    lua_pushlstring(state, name.data(), name.size());
-    lua_rawget(state, -2);
-    const bool isMethod = !lua_isnil(state, -1);
-    lua_settop(state, top);
-    if (isMethod) {
-        return true;
+    pushUserTypeMemberTable(state, -1, typeName, false);
+    if (lua_isnil(state, -1)) {
+        lua_settop(state, top);
+    } else {
+        lua_pushlstring(state, name.data(), name.size());
+        lua_rawget(state, -2);
+        const bool isMethod = !lua_isnil(state, -1);
+        lua_settop(state, top);
+        if (isMethod) {
+            return true;
+        }
     }
 
     lua_getuserdatametatable(state, tag);
     lua_rawgetfield(state, -1, detail::userTypePropertiesKey);
+    pushUserTypeMemberTable(state, -1, typeName, false);
+    if (lua_isnil(state, -1)) {
+        lua_settop(state, top);
+        return false;
+    }
     lua_pushlstring(state, name.data(), name.size());
     lua_rawget(state, -2);
     const bool isProperty = !lua_isnil(state, -1);
@@ -176,13 +203,16 @@ int rawSetUserTypeMethod(lua_State *state) {
         static_cast<const std::string *>(lua_touserdata(state, 2));
     const auto *callback =
         static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 3));
-    if (userTypeMemberExists(state, tag, *name)) {
+    const auto *typeName =
+        static_cast<const std::string *>(lua_touserdata(state, 4));
+    if (userTypeMemberExists(state, tag, *typeName, *name)) {
         lua_pushboolean(state, true);
         return 1;
     }
 
     lua_getuserdatametatable(state, tag);
     lua_rawgetfield(state, -1, detail::userTypeMethodsKey);
+    pushUserTypeMemberTable(state, -1, *typeName, true);
     lua_pushlstring(state, name->data(), name->size());
     detail::pushCallbackClosure(state, *callback);
     lua_rawset(state, -3);
@@ -198,13 +228,16 @@ int rawSetUserTypeProperty(lua_State *state) {
         static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 3));
     const auto *setter =
         static_cast<const detail::CallbackHandle *>(lua_touserdata(state, 4));
-    if (userTypeMemberExists(state, tag, *name)) {
+    const auto *typeName =
+        static_cast<const std::string *>(lua_touserdata(state, 5));
+    if (userTypeMemberExists(state, tag, *typeName, *name)) {
         lua_pushboolean(state, true);
         return 1;
     }
 
     lua_getuserdatametatable(state, tag);
     lua_rawgetfield(state, -1, detail::userTypePropertiesKey);
+    pushUserTypeMemberTable(state, -1, *typeName, true);
     lua_pushlstring(state, name->data(), name->size());
     lua_createtable(state, 0, 2);
     detail::pushCallbackClosure(state, *getter);
@@ -466,7 +499,8 @@ void State::setFunctionImpl(std::string_view name,
     }
 }
 
-void State::setUserTypeMethodImpl(int tag, std::string_view name,
+void State::setUserTypeMethodImpl(int tag, std::string_view typeName,
+                                  std::string_view name,
                                   std::shared_ptr<detail::Callback> callback) {
     lua_State *state = luaState();
     if (state == nullptr) {
@@ -474,11 +508,12 @@ void State::setUserTypeMethodImpl(int tag, std::string_view name,
                                  .message = "lunaris: the State is closed"});
     }
     m_context->checkAllocatorFailure();
-    if (lua_checkstack(state, 5) == 0) {
+    if (lua_checkstack(state, 6) == 0) {
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
                                  .message = "lunaris: not enough memory"});
     }
     const std::string memberName(name);
+    const std::string memberType(typeName);
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
     lua_pushcfunction(state, rawSetUserTypeMethod,
@@ -486,7 +521,8 @@ void State::setUserTypeMethodImpl(int tag, std::string_view name,
     lua_pushinteger(state, tag);
     lua_pushlightuserdata(state, const_cast<std::string *>(&memberName));
     lua_pushlightuserdata(state, &callback);
-    const int status = lua_pcall(state, 3, 1, 0);
+    lua_pushlightuserdata(state, const_cast<std::string *>(&memberType));
+    const int status = lua_pcall(state, 4, 1, 0);
     if (status != LUA_OK) {
         const std::string message = detail::errorValueMessage(state, -1);
         const ErrorKind kind =
@@ -502,7 +538,7 @@ void State::setUserTypeMethodImpl(int tag, std::string_view name,
 }
 
 void State::setUserTypeConstructorImpl(
-    int tag, std::string_view name,
+    const std::type_info &type, std::string_view name,
     std::shared_ptr<detail::Callback> callback) {
     lua_State *state = luaState();
     if (state == nullptr) {
@@ -514,9 +550,8 @@ void State::setUserTypeConstructorImpl(
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
                                  .message = "lunaris: not enough memory"});
     }
-
     std::vector<std::shared_ptr<detail::Callback>> callbacks;
-    const auto current = m_context->userTypeConstructor(tag);
+    const auto current = m_context->userTypeConstructor(type);
     if (current) {
         const auto *overload =
             dynamic_cast<const detail::OverloadCallback *>(current.get());
@@ -557,10 +592,11 @@ void State::setUserTypeConstructorImpl(
         throw std::invalid_argument(
             "lunaris: UserType constructor name conflicts with a global");
     }
-    m_context->setUserTypeConstructor(tag, std::move(overload));
+    m_context->setUserTypeConstructor(type, std::move(overload));
 }
 
-void State::setUserTypePropertyImpl(int tag, std::string_view name,
+void State::setUserTypePropertyImpl(int tag, std::string_view typeName,
+                                    std::string_view name,
                                     std::shared_ptr<detail::Callback> getter,
                                     std::shared_ptr<detail::Callback> setter) {
     lua_State *state = luaState();
@@ -569,11 +605,12 @@ void State::setUserTypePropertyImpl(int tag, std::string_view name,
                                  .message = "lunaris: the State is closed"});
     }
     m_context->checkAllocatorFailure();
-    if (lua_checkstack(state, 6) == 0) {
+    if (lua_checkstack(state, 7) == 0) {
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
                                  .message = "lunaris: not enough memory"});
     }
     const std::string memberName(name);
+    const std::string memberType(typeName);
     [[maybe_unused]] const detail::StackGuard stackGuard(state);
 
     lua_pushcfunction(state, rawSetUserTypeProperty,
@@ -582,7 +619,8 @@ void State::setUserTypePropertyImpl(int tag, std::string_view name,
     lua_pushlightuserdata(state, const_cast<std::string *>(&memberName));
     lua_pushlightuserdata(state, &getter);
     lua_pushlightuserdata(state, &setter);
-    const int status = lua_pcall(state, 4, 1, 0);
+    lua_pushlightuserdata(state, const_cast<std::string *>(&memberType));
+    const int status = lua_pcall(state, 5, 1, 0);
     if (status != LUA_OK) {
         const std::string message = detail::errorValueMessage(state, -1);
         const ErrorKind kind =

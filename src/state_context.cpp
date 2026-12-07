@@ -25,16 +25,33 @@ int userTypeIndex(lua_State *state) {
         return 0;
     }
     const int metatable = lua_gettop(state);
+    const auto *header =
+        static_cast<const UserTypeStorageHeader *>(lua_touserdata(state, 1));
+    if (header == nullptr || header->type == nullptr ||
+        header->typeName.empty()) {
+        luaL_error(state, "lunaris: invalid UserType userdata");
+        return 0;
+    }
 
     lua_rawgetfield(state, metatable, userTypeMethodsKey);
-    lua_pushvalue(state, 2);
+    lua_pushlstring(state, header->typeName.data(), header->typeName.size());
     lua_rawget(state, -2);
-    if (!lua_isnil(state, -1)) {
-        return 1;
+    if (lua_istable(state, -1)) {
+        lua_pushvalue(state, 2);
+        lua_rawget(state, -2);
+        if (!lua_isnil(state, -1)) {
+            return 1;
+        }
+        lua_pop(state, 1);
     }
     lua_pop(state, 1);
 
     lua_rawgetfield(state, metatable, userTypePropertiesKey);
+    lua_pushlstring(state, header->typeName.data(), header->typeName.size());
+    lua_rawget(state, -2);
+    if (!lua_istable(state, -1)) {
+        return 0;
+    }
     lua_pushvalue(state, 2);
     lua_rawget(state, -2);
     if (lua_isnil(state, -1)) {
@@ -52,8 +69,21 @@ int userTypeNewIndex(lua_State *state) {
         return 0;
     }
     const int metatable = lua_gettop(state);
+    const auto *header =
+        static_cast<const UserTypeStorageHeader *>(lua_touserdata(state, 1));
+    if (header == nullptr || header->type == nullptr ||
+        header->typeName.empty()) {
+        luaL_error(state, "lunaris: invalid UserType userdata");
+        return 0;
+    }
 
     lua_rawgetfield(state, metatable, userTypePropertiesKey);
+    lua_pushlstring(state, header->typeName.data(), header->typeName.size());
+    lua_rawget(state, -2);
+    if (!lua_istable(state, -1)) {
+        luaL_error(state, "lunaris: unknown or read-only UserType property");
+        return 0;
+    }
     lua_pushvalue(state, 2);
     lua_rawget(state, -2);
     if (lua_isnil(state, -1)) {
@@ -275,8 +305,7 @@ int StateContext::registerUserType(const std::type_info &type,
     const std::type_index typeIndex(type);
     if (const auto registered = m_userTypeTags.find(typeIndex);
         registered != m_userTypeTags.end()) {
-        if (m_userTypeNames[static_cast<std::size_t>(registered->second)] !=
-            name) {
+        if (m_userTypeNamesByType.at(typeIndex) != name) {
             throw std::invalid_argument(
                 "lunaris: this C++ type is already registered with another "
                 "name");
@@ -284,40 +313,69 @@ int StateContext::registerUserType(const std::type_info &type,
         return registered->second;
     }
 
-    for (const std::string &registeredName : m_userTypeNames) {
+    for (const auto &[registeredType, registeredName] :
+         m_userTypeNamesByType) {
+        (void)registeredType;
         if (registeredName == name) {
             throw std::invalid_argument(
                 "lunaris: this UserType name is already registered");
         }
     }
-    if (m_userTypeNames.size() >= LUA_UTAG_LIMIT) {
-        throw Error(ErrorDetails{
-            .kind = ErrorKind::range,
-            .message = "lunaris: the Luau userdata tag limit was reached"});
+
+    const bool allocateTag = m_userTypeNames.size() < LUA_UTAG_LIMIT;
+    const int tag = allocateTag
+                        ? static_cast<int>(m_userTypeNames.size())
+                        : (m_fallbackUserTypeTag >= 0
+                               ? m_fallbackUserTypeTag
+                               : LUA_UTAG_LIMIT - 1);
+    if (allocateTag) {
+        m_userTypeNames.emplace_back(name);
     }
 
-    const int tag = static_cast<int>(m_userTypeNames.size());
-    m_userTypeNames.emplace_back(name);
+    bool insertedType = false;
+    bool insertedName = false;
     try {
         const auto [entry, inserted] = m_userTypeTags.emplace(typeIndex, tag);
         if (!inserted) {
-            m_userTypeNames.pop_back();
+            if (allocateTag) {
+                m_userTypeNames.pop_back();
+            }
             return entry->second;
         }
+        insertedType = true;
+        insertedName =
+            m_userTypeNamesByType.emplace(typeIndex, std::string(name)).second;
     } catch (...) {
-        m_userTypeNames.pop_back();
+        if (insertedType) {
+            m_userTypeTags.erase(typeIndex);
+        }
+        if (allocateTag) {
+            m_userTypeNames.pop_back();
+        }
         throw;
     }
-
-    try {
-        initializeUserTypeMetatable(m_luaState.get(), tag);
-    } catch (...) {
+    if (!insertedName) {
         m_userTypeTags.erase(typeIndex);
-        m_userTypeNames.pop_back();
-        throw;
+        if (allocateTag) {
+            m_userTypeNames.pop_back();
+        }
+        throw std::logic_error("lunaris: duplicate UserType registration");
     }
 
-    lua_setuserdatadtor(m_luaState.get(), tag, destructor);
+    if (allocateTag) {
+        try {
+            initializeUserTypeMetatable(m_luaState.get(), tag);
+        } catch (...) {
+            m_userTypeTags.erase(typeIndex);
+            m_userTypeNamesByType.erase(typeIndex);
+            m_userTypeNames.pop_back();
+            throw;
+        }
+        lua_setuserdatadtor(m_luaState.get(), tag, destructor);
+    } else if (m_fallbackUserTypeTag < 0) {
+        m_fallbackUserTypeTag = tag;
+    }
+
     return tag;
 }
 
@@ -331,6 +389,18 @@ std::string_view StateContext::userTypeName(int tag) const noexcept {
         return {};
     }
     return m_userTypeNames[static_cast<std::size_t>(tag)];
+}
+
+std::string_view
+StateContext::userTypeName(const std::type_info &type) const noexcept {
+    const auto registered = m_userTypeNamesByType.find(std::type_index(type));
+    return registered == m_userTypeNamesByType.end()
+               ? std::string_view{}
+               : std::string_view(registered->second);
+}
+
+bool StateContext::isUserTypeTag(int tag) const noexcept {
+    return tag >= 0 && static_cast<std::size_t>(tag) < m_userTypeNames.size();
 }
 
 void StateContext::registerEnum(const std::type_info &type,
@@ -362,15 +432,18 @@ bool StateContext::isEnumRegistered(const std::type_info &type) const noexcept {
     return m_enumValues.contains(std::type_index(type));
 }
 
-std::shared_ptr<Callback> StateContext::userTypeConstructor(int tag) const {
-    const auto constructor = m_userTypeConstructors.find(tag);
+std::shared_ptr<Callback>
+StateContext::userTypeConstructor(const std::type_info &type) const {
+    const auto constructor =
+        m_userTypeConstructors.find(std::type_index(type));
     return constructor == m_userTypeConstructors.end() ? nullptr
                                                         : constructor->second;
 }
 
-void StateContext::setUserTypeConstructor(int tag,
+void StateContext::setUserTypeConstructor(const std::type_info &type,
                                           std::shared_ptr<Callback> callback) {
-    m_userTypeConstructors.insert_or_assign(tag, std::move(callback));
+    m_userTypeConstructors.insert_or_assign(std::type_index(type),
+                                            std::move(callback));
 }
 
 void StateContext::close() noexcept {

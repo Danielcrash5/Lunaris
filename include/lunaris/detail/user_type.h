@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <stdexcept>
 #include <typeinfo>
 
@@ -19,6 +20,7 @@ using UserTypeDestroyer = void (*)(lua_State *, void *);
 struct UserTypeStorageHeader {
     const std::type_info *type;
     UserTypeDestroyer destroy;
+    std::string_view typeName;
 };
 
 template <typename T> struct UserTypeStorage;
@@ -29,7 +31,7 @@ void destroyUserType(lua_State *, void *userdata) noexcept {
 }
 
 template <typename T> struct UserTypeStorage {
-    UserTypeStorageHeader header{&typeid(T), &destroyUserType<T>};
+    UserTypeStorageHeader header{&typeid(T), &destroyUserType<T>, {}};
     std::optional<T> value;
     std::shared_ptr<T> sharedValue;
 

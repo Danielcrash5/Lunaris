@@ -337,8 +337,6 @@ class State {
     /// @param name A non-empty diagnostic name for the type.
     /// @return A builder for binding member functions and properties.
     /// @throws Error with ErrorKind::state if this State is closed.
-    /// @throws Error with ErrorKind::range if Luau's userdata tag limit is
-    /// reached.
     /// @throws std::invalid_argument if the name conflicts with another
     /// registration.
     /// @throws std::bad_alloc if storing the registration runs out of memory.
@@ -354,7 +352,7 @@ class State {
                              .message = "lunaris: the State is closed"});
         }
         (void)m_context->registerUserType(typeid(T), name,
-                                          detail::destroyUserType<T>);
+                                          detail::destroyUserTypeStorage);
         return UserTypeBuilder<T>(*this);
     }
 
@@ -457,16 +455,18 @@ class State {
     }
 
     /// @brief Installs a method callback into a UserType metatable.
-    void setUserTypeMethodImpl(int tag, std::string_view name,
+    void setUserTypeMethodImpl(int tag, std::string_view typeName,
+                               std::string_view name,
                                std::shared_ptr<detail::Callback> callback);
 
     /// @brief Installs or extends the public constructor table for a UserType.
     void setUserTypeConstructorImpl(
-        int tag, std::string_view name,
+        const std::type_info &type, std::string_view name,
         std::shared_ptr<detail::Callback> callback);
 
     /// @brief Installs a property getter and setter into a UserType metatable.
-    void setUserTypePropertyImpl(int tag, std::string_view name,
+    void setUserTypePropertyImpl(int tag, std::string_view typeName,
+                                 std::string_view name,
                                  std::shared_ptr<detail::Callback> getter,
                                  std::shared_ptr<detail::Callback> setter);
 
@@ -497,13 +497,14 @@ template <typename T> class UserTypeBuilder {
                  detail::CallbackCallable<
                      detail::UserTypeConstructorAdapter<T, Args...>>
     UserTypeBuilder &constructor() {
-        const int tag = m_state->template requireUserTypeTag<T>();
+        (void)m_state->template requireUserTypeTag<T>();
         using Adapter = detail::UserTypeConstructorAdapter<T, Args...>;
         using Model = detail::CallbackModel<Adapter>;
         auto callback =
             std::make_shared<Model>(m_state->m_context, Adapter{});
         m_state->setUserTypeConstructorImpl(
-            tag, m_state->m_context->userTypeName(tag), std::move(callback));
+            typeid(T), m_state->m_context->userTypeName(typeid(T)),
+            std::move(callback));
         return *this;
     }
 
@@ -547,14 +548,17 @@ template <typename T> class UserTypeBuilder {
             }(),
             ...);
         if (models.size() == 1) {
-            m_state->setUserTypeMethodImpl(tag, name,
+            m_state->setUserTypeMethodImpl(
+                tag, m_state->m_context->userTypeName(typeid(T)), name,
                                            std::move(models.front()));
             return *this;
         }
         auto callback =
             std::make_shared<detail::MethodOverloadCallback>(std::move(models),
                                                              m_state->m_context);
-        m_state->setUserTypeMethodImpl(tag, name, std::move(callback));
+        m_state->setUserTypeMethodImpl(
+            tag, m_state->m_context->userTypeName(typeid(T)), name,
+            std::move(callback));
         return *this;
     }
 
@@ -589,8 +593,9 @@ template <typename T> class UserTypeBuilder {
             std::make_shared<GetterModel>(m_state->m_context, Getter{member});
         auto setter =
             std::make_shared<SetterModel>(m_state->m_context, Setter{member});
-        m_state->setUserTypePropertyImpl(tag, name, std::move(getter),
-                                         std::move(setter));
+        m_state->setUserTypePropertyImpl(
+            tag, m_state->m_context->userTypeName(typeid(T)), name,
+                                         std::move(getter), std::move(setter));
         return *this;
     }
 
@@ -614,8 +619,9 @@ template <typename T> class UserTypeBuilder {
         using Model = detail::CallbackModel<Adapter>;
         auto getterCallback =
             std::make_shared<Model>(m_state->m_context, Adapter{getter});
-        m_state->setUserTypePropertyImpl(tag, name, std::move(getterCallback),
-                                         {});
+        m_state->setUserTypePropertyImpl(
+            tag, m_state->m_context->userTypeName(typeid(T)), name,
+                                         std::move(getterCallback), {});
         return *this;
     }
 
@@ -647,7 +653,9 @@ template <typename T> class UserTypeBuilder {
             m_state->m_context, GetterAdapter{getter});
         auto setterCallback = std::make_shared<SetterModel>(
             m_state->m_context, SetterAdapter{setter});
-        m_state->setUserTypePropertyImpl(tag, name, std::move(getterCallback),
+        m_state->setUserTypePropertyImpl(
+            tag, m_state->m_context->userTypeName(typeid(T)), name,
+                                         std::move(getterCallback),
                                          std::move(setterCallback));
         return *this;
     }

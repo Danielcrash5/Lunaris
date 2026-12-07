@@ -289,7 +289,7 @@ Phasen werden vor deren Start konkretisiert.
       Overload-Auswahl und erzeugte Userdata sind getestet und dokumentiert.
 - [x] Enum-, `std::optional`- und `std::variant`-Bindings haben jeweils
       eigene Tests und Examples.
-- [ ] Der Tag-Fallback funktioniert über dem Luau-Taglimit; Typprüfung und
+- [x] Der Tag-Fallback funktioniert über dem Luau-Taglimit; Typprüfung und
       Metamethoden bleiben erhalten.
 - [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
 - [ ] `project(Lunaris VERSION 0.5.0)` und Git-Tag `v0.5.0`

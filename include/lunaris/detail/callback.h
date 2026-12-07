@@ -217,8 +217,15 @@ class CallbackReader {
             {
                 const int tag =
                     m_stateContext->userTypeTag(*parameter.userType);
-                return tag >= 0 &&
-                       lua_touserdatatagged(m_state, m_index, tag) != nullptr;
+                void *userdata =
+                    tag < 0 ? nullptr : lua_touserdatatagged(m_state, m_index, tag);
+                if (userdata == nullptr) {
+                    return false;
+                }
+                const auto *header =
+                    static_cast<const UserTypeStorageHeader *>(userdata);
+                return header->type != nullptr &&
+                       *header->type == *parameter.userType;
             }
         case CallbackParameterKind::variant:
             return false;
@@ -239,19 +246,33 @@ class CallbackReader {
                 .message = "lunaris: this UserType is not registered"});
         }
         void *userdata = lua_touserdatatagged(m_state, m_index, expectedTag);
+        if (userdata != nullptr) {
+            const auto *header =
+                static_cast<const UserTypeStorageHeader *>(userdata);
+            if (header->type == nullptr || *header->type != typeid(T)) {
+                userdata = nullptr;
+            }
+        }
         if (userdata == nullptr) {
             const int actualTag = lua_userdatatag(m_state, m_index);
-            const std::string_view registeredName =
-                m_stateContext->userTypeName(actualTag);
             std::string actualName = luaL_typename(m_state, m_index);
-            if (!registeredName.empty()) {
-                actualName = "usertype '" + std::string(registeredName) + "'";
+            if (m_stateContext->isUserTypeTag(actualTag)) {
+                const auto *header = static_cast<const UserTypeStorageHeader *>(
+                    lua_touserdata(m_state, m_index));
+                const std::string_view registeredName =
+                    header == nullptr || header->type == nullptr
+                        ? m_stateContext->userTypeName(actualTag)
+                        : m_stateContext->userTypeName(*header->type);
+                if (!registeredName.empty()) {
+                    actualName =
+                        "usertype '" + std::string(registeredName) + "'";
+                }
             }
             throw Error(ErrorDetails{
                 .kind = ErrorKind::type,
                 .message =
                     "lunaris: expected usertype '" +
-                    std::string(m_stateContext->userTypeName(expectedTag)) +
+                    std::string(m_stateContext->userTypeName(typeid(T))) +
                     "', got " + actualName});
         }
         auto *storage = static_cast<UserTypeStorage<T> *>(userdata);
@@ -278,6 +299,13 @@ class CallbackReader {
         }
         void *userdata = lua_touserdatatagged(m_state, m_index, expectedTag);
         if (userdata == nullptr) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: expected shared-owned UserType"});
+        }
+        const auto *header =
+            static_cast<const UserTypeStorageHeader *>(userdata);
+        if (header->type == nullptr || *header->type != typeid(T)) {
             throw Error(ErrorDetails{
                 .kind = ErrorKind::type,
                 .message = "lunaris: expected shared-owned UserType"});
@@ -776,6 +804,8 @@ int pushCallbackReturn(lua_State *state, Value &&value,
             state, sizeof(UserTypeStorage<UserType>), tag);
         auto *storage =
             std::construct_at(static_cast<UserTypeStorage<UserType> *>(userdata));
+        storage->header.typeName =
+            stateContext.userTypeName(typeid(UserType));
         storage->sharedValue = std::forward<Value>(value);
     } else if constexpr (CallbackUserType<T>) {
         const int tag = stateContext.userTypeTag(typeid(T));
@@ -788,6 +818,7 @@ int pushCallbackReturn(lua_State *state, Value &&value,
             state, sizeof(UserTypeStorage<T>), tag);
         auto *storage =
             std::construct_at(static_cast<UserTypeStorage<T> *>(userdata));
+        storage->header.typeName = stateContext.userTypeName(typeid(T));
         bool failed = false;
         try {
             storage->value.emplace(std::forward<Value>(value));
