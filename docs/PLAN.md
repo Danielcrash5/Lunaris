@@ -199,7 +199,7 @@ Zeile 9 ist 0.4.
 - [x] Member-Funktionen und Properties werden über den UserType-Builder
       registriert
 - [x] Beispiel, Tests und Doxygen-Kommentare
-- [ ] `project(Lunaris VERSION 0.3.0)` und Git-Tag `v0.3.0`
+- [x] `project(Lunaris VERSION 0.3.0)` und Git-Tag `v0.3.0`
 
 ## 0.4 fertig, wenn
 
