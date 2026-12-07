@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
 
 namespace {
 struct Point {
@@ -22,6 +23,24 @@ struct Point {
     [[nodiscard]] double distanceFromOrigin() const {
         return std::hypot(x, y);
     }
+
+    [[nodiscard]] double radius() const {
+        return distanceFromOrigin();
+    }
+
+    void setRadius(double value) {
+        if (value < 0) {
+            throw std::invalid_argument("radius must not be negative");
+        }
+        const double current = radius();
+        if (current == 0) {
+            x = value;
+            y = 0;
+        } else {
+            x *= value / current;
+            y *= value / current;
+        }
+    }
 };
 } // namespace
 
@@ -35,7 +54,9 @@ int main() {
                 static_cast<void (Point::*)(double, double)>(&Point::translate))
             .method("distanceFromOrigin", &Point::distanceFromOrigin)
             .property("x", &Point::x)
-            .property("y", &Point::y);
+            .property("y", &Point::y)
+            .property("radius", &Point::radius, &Point::setRadius)
+            .property("distance", &Point::distanceFromOrigin);
         state.setFunction("makePoint", [] { return Point{0, 0}; });
 
         //! [roundtrip usertype]
@@ -43,10 +64,11 @@ int main() {
                                          "point.x = 1\n"
                                          "point.y = 2\n"
                                          "point:translate(2, 2)\n"
-                                         "return point:distanceFromOrigin()");
+                                         "point.radius = 10\n"
+                                         "return point.distance");
         //! [roundtrip usertype]
 
-        if (result.get<double>(0) != 5.0) {
+        if (result.get<double>(0) != 10.0) {
             std::cerr << "Unexpected UserType result\n";
             return 1;
         }

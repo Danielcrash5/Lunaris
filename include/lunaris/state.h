@@ -439,10 +439,10 @@ template <typename T> class UserTypeBuilder {
     /// Arguments and results use the same supported types as
     /// State::setFunction. C++ exceptions are raised as Luau errors.
     ///
-    /// @tparam MemberFunction A non-overloaded member function pointer of T or
+    /// @tparam MemberFunctions Non-overloaded member function pointers of T or
     /// one of its base classes.
     /// @param name The method name in Luau. Names with null bytes are allowed.
-    /// @param member The C++ member function to invoke.
+    /// @param members The C++ member functions to invoke.
     /// @return This builder, for chaining.
     /// @throws Error with ErrorKind::state if the State is closed.
     /// @throws Error with ErrorKind::memory if the Luau state runs out of
@@ -517,6 +517,64 @@ template <typename T> class UserTypeBuilder {
             std::make_shared<SetterModel>(m_state->m_context, Setter{member});
         m_state->setUserTypePropertyImpl(tag, name, std::move(getter),
                                          std::move(setter));
+        return *this;
+    }
+
+    /// @brief Binds a read-only property through a getter member function.
+    ///
+    /// The getter takes no arguments and returns a supported callback value.
+    /// @param name The property name in Luau.
+    /// @param getter A getter member function of T or one of its base classes.
+    /// @return This builder, for chaining.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::invalid_argument if the name is already bound.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    template <typename Getter>
+        requires detail::IsUserTypePropertyGetter<T, Getter>::value
+    UserTypeBuilder &property(std::string_view name, Getter getter) {
+        const int tag = m_state->template requireUserTypeTag<T>();
+        using Adapter = detail::UserTypeMethodAdapter<T, Getter>;
+        using Model = detail::CallbackModel<Adapter>;
+        auto getterCallback =
+            std::make_shared<Model>(m_state->m_context, Adapter{getter});
+        m_state->setUserTypePropertyImpl(tag, name, std::move(getterCallback),
+                                         {});
+        return *this;
+    }
+
+    /// @brief Binds a property through getter and setter member functions.
+    ///
+    /// The getter takes no arguments. The setter takes one value of the
+    /// getter's return type. Exceptions from either function become Luau
+    /// errors.
+    /// @param name The property name in Luau.
+    /// @param getter A getter member function of T or one of its base classes.
+    /// @param setter A setter member function of T or one of its base classes.
+    /// @return This builder, for chaining.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    /// @throws Error with ErrorKind::memory if the Luau state runs out of
+    /// memory.
+    /// @throws std::invalid_argument if the name is already bound.
+    /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
+    /// state.
+    template <typename Getter, typename Setter>
+        requires detail::IsUserTypePropertyBinding<T, Getter, Setter>::value
+    UserTypeBuilder &property(std::string_view name, Getter getter,
+                              Setter setter) {
+        const int tag = m_state->template requireUserTypeTag<T>();
+        using GetterAdapter = detail::UserTypeMethodAdapter<T, Getter>;
+        using SetterAdapter = detail::UserTypeMethodAdapter<T, Setter>;
+        using GetterModel = detail::CallbackModel<GetterAdapter>;
+        using SetterModel = detail::CallbackModel<SetterAdapter>;
+        auto getterCallback = std::make_shared<GetterModel>(
+            m_state->m_context, GetterAdapter{getter});
+        auto setterCallback = std::make_shared<SetterModel>(
+            m_state->m_context, SetterAdapter{setter});
+        m_state->setUserTypePropertyImpl(tag, name, std::move(getterCallback),
+                                         std::move(setterCallback));
         return *this;
     }
 

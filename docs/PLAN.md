@@ -283,8 +283,8 @@ Phasen werden vor deren Start konkretisiert.
       und Sandbox-States; Default-, Custom- und Fehlerpfade sind getestet.
 - [x] `setFunction`-Overloads und UserType-Methoden-Overloads haben jeweils
       eigene Tests und Examples.
-- [ ] Custom-Properties und `std::shared_ptr<T>`-Ownership haben jeweils
-      eigene Tests und Examples.
+- [x] Custom-Properties haben Tests und Examples.
+- [ ] `std::shared_ptr<T>`-Ownership hat Tests und Examples.
 - [ ] UserType-Konstruktoren sind als `Object.new(...)` aus Luau aufrufbar;
       Overload-Auswahl und erzeugte Userdata sind getestet und dokumentiert.
 - [ ] Enum-, `std::optional`- und `std::variant`-Bindings haben jeweils
@@ -326,3 +326,7 @@ Phasen werden vor deren Start konkretisiert.
   bis zur Zerstörung des `ScriptResult`, fragil)
 - Exakte 64-Bit-Ganzzahlen über 2^53 (über `Buffer` oder einen eigenen Typ)
 - Experimentelle Luau-Libraries `integer` und `class` (hängen an Fast-Flags)
+- Custom Source Reader für eingebettete oder virtuelle Quellen. Vor einer API
+  erst `load` (kompilieren) und `execute` trennen und Reader-Ende eindeutig von
+  I/O-Fehlern unterscheiden; der aktuelle Luau-Compiler nimmt vollständigen
+  Quelltext entgegen und streamt nicht direkt aus dem Reader.

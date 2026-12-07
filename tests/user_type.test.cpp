@@ -50,6 +50,25 @@ struct SecondType {
     int value;
 };
 
+struct CustomProperties {
+    int value;
+
+    [[nodiscard]] int getValue() const {
+        return value;
+    }
+
+    void setValue(int newValue) {
+        if (newValue < 0) {
+            throw std::out_of_range("value must not be negative");
+        }
+        value = newValue;
+    }
+
+    [[nodiscard]] int readOnlyValue() const {
+        return value + 1;
+    }
+};
+
 struct OverloadCounter {
     int value;
 
@@ -218,6 +237,39 @@ TEST(UserTypeTest, BindsMemberFunctionsAndProperties) {
                  std::invalid_argument);
     EXPECT_THROW(userType.property("getValue", &FirstType::value),
                  std::invalid_argument);
+}
+
+TEST(UserTypeTest, BindsCustomAndGetterOnlyProperties) {
+    State state;
+    auto userType =
+        state.registerUserType<CustomProperties>("CustomProperties");
+    state.setFunction("make", [] { return CustomProperties{2}; });
+    userType.property("value", &CustomProperties::getValue,
+                      &CustomProperties::setValue)
+        .property("readOnly", &CustomProperties::readOnlyValue);
+
+    const auto result = state.script("local item = make()\n"
+                                     "item.value = 20\n"
+                                     "return item.value, item.readOnly");
+    ASSERT_EQ(result.size(), 2U);
+    EXPECT_EQ(result.get<int>(0), 20);
+    EXPECT_EQ(result.get<int>(1), 21);
+
+    const auto setterFailure = state.safeScript(
+        "local item = make()\nitem.value = -1", "invalid_custom_property");
+    ASSERT_FALSE(setterFailure.has_value());
+    EXPECT_EQ(setterFailure.error().kind(), ErrorKind::runtime);
+    EXPECT_EQ(setterFailure.error().what(),
+              std::string("value must not be negative"));
+
+    const auto readOnlyFailure =
+        state.safeScript("local item = make()\nitem.readOnly = 5",
+                         "write_getter_only");
+    ASSERT_FALSE(readOnlyFailure.has_value());
+    EXPECT_EQ(readOnlyFailure.error().kind(), ErrorKind::runtime);
+    EXPECT_NE(std::string(readOnlyFailure.error().what())
+                  .find("unknown or read-only UserType property"),
+              std::string::npos);
 }
 
 TEST(UserTypeTest, RejectsWritesToUnknownProperties) {

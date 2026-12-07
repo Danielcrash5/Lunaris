@@ -375,6 +375,61 @@ struct UserTypeMethodAdapter<T, Return (Owner::*)(Args...) const & noexcept> {
     Return (Owner::*method)(Args...) const & noexcept;
 };
 
+template <typename T, typename Getter, typename = void>
+struct IsUserTypePropertyGetter : std::false_type {};
+
+template <typename T, typename Getter>
+struct IsUserTypePropertyGetter<
+    T, Getter,
+    std::void_t<
+        typename CallableTraits<UserTypeMethodAdapter<T, Getter>>::return_type,
+        typename CallableTraits<UserTypeMethodAdapter<T, Getter>>::arguments>>
+    : std::bool_constant<
+          CallbackCallable<UserTypeMethodAdapter<T, Getter>> &&
+          std::tuple_size_v<typename CallableTraits<
+              UserTypeMethodAdapter<T, Getter>>::arguments> == 1 &&
+          !std::same_as<
+              typename CallbackResultTraits<typename CallableTraits<
+                  UserTypeMethodAdapter<T, Getter>>::return_type>::value_type,
+              void> &&
+          !CallbackResultTraits<typename CallableTraits<
+              UserTypeMethodAdapter<T, Getter>>::return_type>::isExpected> {};
+
+template <typename GetterReturn, typename SetterArguments,
+          bool = (std::tuple_size_v<SetterArguments> == 2)>
+struct UserTypePropertySetterMatches : std::false_type {};
+
+template <typename GetterReturn, typename SetterArguments>
+struct UserTypePropertySetterMatches<GetterReturn, SetterArguments, true>
+    : std::bool_constant<std::same_as<
+          typename CallbackResultTraits<GetterReturn>::value_type,
+          std::remove_cvref_t<std::tuple_element_t<1, SetterArguments>>>> {};
+
+template <typename T, typename Getter, typename Setter, typename = void>
+struct IsUserTypePropertyBinding : std::false_type {};
+
+template <typename T, typename Getter, typename Setter>
+struct IsUserTypePropertyBinding<
+    T, Getter, Setter,
+    std::void_t<
+        typename CallableTraits<UserTypeMethodAdapter<T, Getter>>::return_type,
+        typename CallableTraits<UserTypeMethodAdapter<T, Getter>>::arguments,
+        typename CallableTraits<UserTypeMethodAdapter<T, Setter>>::return_type,
+        typename CallableTraits<UserTypeMethodAdapter<T, Setter>>::arguments>>
+    : std::bool_constant<
+          IsUserTypePropertyGetter<T, Getter>::value &&
+          CallbackCallable<UserTypeMethodAdapter<T, Setter>> &&
+          std::tuple_size_v<typename CallableTraits<
+              UserTypeMethodAdapter<T, Setter>>::arguments> == 2 &&
+          std::same_as<typename CallableTraits<
+                           UserTypeMethodAdapter<T, Setter>>::return_type,
+                       void> &&
+          UserTypePropertySetterMatches<
+              typename CallableTraits<
+                  UserTypeMethodAdapter<T, Getter>>::return_type,
+              typename CallableTraits<
+                  UserTypeMethodAdapter<T, Setter>>::arguments>::value> {};
+
 template <typename T, typename Member> struct UserTypePropertyGetter {
     Member operator()(T &object) const {
         return object.*member;

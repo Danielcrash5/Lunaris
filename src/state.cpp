@@ -177,7 +177,11 @@ int rawSetUserTypeProperty(lua_State *state) {
     lua_createtable(state, 0, 2);
     detail::pushCallbackClosure(state, *getter);
     lua_rawseti(state, -2, detail::userTypePropertyGetterIndex);
-    detail::pushCallbackClosure(state, *setter);
+    if (*setter) {
+        detail::pushCallbackClosure(state, *setter);
+    } else {
+        lua_pushnil(state);
+    }
     lua_rawseti(state, -2, detail::userTypePropertySetterIndex);
     lua_rawset(state, -3);
     lua_pushboolean(state, false);

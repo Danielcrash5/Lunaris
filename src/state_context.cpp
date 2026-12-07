@@ -58,6 +58,10 @@ int userTypeNewIndex(lua_State *state) {
         return 0;
     }
     lua_rawgeti(state, -1, userTypePropertySetterIndex);
+    if (lua_isnil(state, -1)) {
+        luaL_error(state, "lunaris: unknown or read-only UserType property");
+        return 0;
+    }
     lua_pushvalue(state, 1);
     lua_pushvalue(state, 3);
     lua_call(state, 2, 0);
