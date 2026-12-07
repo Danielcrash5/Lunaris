@@ -296,21 +296,56 @@ Phasen werden vor deren Start konkretisiert.
 
 ### 0.6 – Container und Luau-Typen
 
-- `Container` und `object`
-- Typisierte Luau-Deklarationen für gebundene C++-APIs
+- **`Container` und `object`:** C++-Container und dynamische Luau-Werte
+  (`object`) lassen sich über eine dokumentierte API verwenden.
+- **Typisierte Luau-Deklarationen:** gebundene C++-Funktionen und UserTypes
+  erhalten passende Luau-Typdeklarationen.
+
+#### 0.6 fertig, wenn
+
+- [ ] Unterstützte Container, `object`-Semantik und Typdeklarationsformat sind
+      festgelegt und dokumentiert.
+- [ ] Container und `object` sind implementiert und mit Tests für Lesen,
+      Schreiben, Iteration und Typfehler abgedeckt.
+- [ ] Typdeklarationen bilden die unterstützten Funktionen und UserTypes ab
+      und sind an einem Beispiel validiert.
+- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
 
 ### 0.7 – C++-Integration und Nebenläufigkeit
 
-- C++-Coroutine-Interop in beide Richtungen: C++ kann Luau-Coroutinen
-  `co_await`en, Luau kann awaitable C++-Arbeit aufrufen
-- Kein eingebauter Scheduler; der Host kontrolliert die Fortsetzung
-- Ein `State` und seine Handles sind thread-confined; getrennte States können
-  parallel auf verschiedenen Threads laufen
+- **Coroutine-Interop in beide Richtungen:** C++ kann Luau-Coroutinen
+  `co_await`en; Luau kann awaitable C++-Arbeit aufrufen.
+- **Host-kontrollierte Fortsetzung:** kein eingebauter Scheduler; der Host
+  entscheidet, wann awaitable Arbeit fortgesetzt wird.
+- **Threading-Vertrag:** ein `State` und seine Handles sind thread-confined;
+  getrennte States können parallel auf verschiedenen Threads laufen.
+
+#### 0.7 fertig, wenn
+
+- [ ] Beide Coroutine-Aufrufrichtungen sind implementiert und mit Tests für
+      Fortsetzung und Fehlerpfade abgedeckt.
+- [ ] Der Host kontrolliert die Fortsetzung; Lunaris führt keinen Scheduler
+      ein. Verhalten und Grenzen sind dokumentiert.
+- [ ] Thread-Confinement ist dokumentiert und getestet; getrennte States
+      funktionieren parallel auf verschiedenen Threads.
+- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
 
 ### 0.8 – Performance
 
-- Gecachte Handles für heiße Pfade, sofern Benchmarks einen relevanten Nutzen
-  belegen
+- Benchmarks für repräsentative heiße Pfade schaffen eine reproduzierbare
+  Ausgangsbasis.
+- Gecachte Handles werden nur eingeführt, wenn Messungen einen zuvor
+  festgelegten relevanten Nutzen belegen.
+
+#### 0.8 fertig, wenn
+
+- [ ] Repräsentative Benchmarks und eine Ausgangsbasis sind dokumentiert und
+      reproduzierbar ausführbar.
+- [ ] Vor Optimierungen ist festgelegt, welcher gemessene Gewinn als relevant
+      gilt.
+- [ ] Caches sind nur bei nachgewiesenem Gewinn implementiert; Korrektheit und
+      Lebensdauer sind durch Tests abgesichert.
+- [ ] Ergebnisse und verbleibende Performance-Grenzen sind dokumentiert.
 
 ## Festgelegte Leitplanken
 
@@ -320,13 +355,22 @@ Phasen werden vor deren Start konkretisiert.
 - Ein `State` wird von genau einem Thread genutzt; Parallelität erfolgt über
   getrennte States.
 
-## Später
+### 0.9 – Erweiterte Wertrepräsentation
 
 - `std::string_view` und Buffer-Views auf Speicher des States (gültig nur
-  bis zur Zerstörung des `ScriptResult`, fragil)
-- Exakte 64-Bit-Ganzzahlen über 2^53 (über `Buffer` oder einen eigenen Typ)
-- Experimentelle Luau-Libraries `integer` und `class` (hängen an Fast-Flags)
-- Custom Source Reader für eingebettete oder virtuelle Quellen. Vor einer API
-  erst `load` (kompilieren) und `execute` trennen und Reader-Ende eindeutig von
-  I/O-Fehlern unterscheiden; der aktuelle Luau-Compiler nimmt vollständigen
-  Quelltext entgegen und streamt nicht direkt aus dem Reader.
+  bis zur Zerstörung des `ScriptResult`; die Lebensdauer muss Teil des API-
+  Vertrags sein.
+- Exakte 64-Bit-Ganzzahlen über 2^53; die Repräsentation (etwa `Buffer` oder
+  ein eigener Typ) wird vor der API festgelegt.
+
+### 0.10 – Experimentelle Luau-Libraries
+
+- Luau-Libraries `integer` und `class` integrieren, sofern die benötigten
+  Fast-Flags und Luau-APIs verfügbar sind.
+
+### 0.11 – Custom Source Reader
+
+- Custom Source Reader für eingebettete oder virtuelle Quellen.
+- Vor der Reader-API `load` (Kompilierung) und `execute` trennen; Reader-Ende
+  eindeutig von I/O-Fehlern unterscheiden. Der aktuelle Luau-Compiler nimmt
+  vollständigen Quelltext entgegen und streamt nicht direkt aus dem Reader.
