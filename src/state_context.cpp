@@ -7,6 +7,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <new>
@@ -329,6 +330,36 @@ std::string_view StateContext::userTypeName(int tag) const noexcept {
         return {};
     }
     return m_userTypeNames[static_cast<std::size_t>(tag)];
+}
+
+void StateContext::registerEnum(const std::type_info &type,
+                                std::span<const std::int64_t> values) {
+    std::vector<std::int64_t> registeredValues(values.begin(), values.end());
+    std::sort(registeredValues.begin(), registeredValues.end());
+    if (std::adjacent_find(registeredValues.begin(), registeredValues.end()) !=
+        registeredValues.end()) {
+        throw std::invalid_argument(
+            "lunaris: enum values must not contain duplicates");
+    }
+
+    const auto [entry, inserted] =
+        m_enumValues.emplace(std::type_index(type), registeredValues);
+    if (!inserted && entry->second != registeredValues) {
+        throw std::invalid_argument(
+            "lunaris: this enum is already registered with different values");
+    }
+}
+
+bool StateContext::isEnumValue(const std::type_info &type,
+                               std::int64_t value) const noexcept {
+    const auto registered = m_enumValues.find(std::type_index(type));
+    return registered != m_enumValues.end() &&
+           std::binary_search(registered->second.begin(),
+                              registered->second.end(), value);
+}
+
+bool StateContext::isEnumRegistered(const std::type_info &type) const noexcept {
+    return m_enumValues.contains(std::type_index(type));
 }
 
 std::shared_ptr<Callback> StateContext::userTypeConstructor(int tag) const {

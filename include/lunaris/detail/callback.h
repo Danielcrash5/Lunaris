@@ -8,6 +8,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -25,6 +26,7 @@
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace lunaris::detail {
@@ -35,11 +37,24 @@ enum class CallbackParameterKind : std::uint8_t {
     string,
     buffer,
     userType,
+    variant,
 };
 
 struct CallbackParameter {
+    CallbackParameter(CallbackParameterKind parameterKind,
+                      const std::type_info *registeredUserType = nullptr,
+                      bool isOptional = false,
+                      std::shared_ptr<
+                          const std::vector<CallbackParameter>>
+                          variantAlternatives = nullptr)
+        : kind(parameterKind), userType(registeredUserType),
+          optional(isOptional), alternatives(std::move(variantAlternatives)) {
+    }
+
     CallbackParameterKind kind;
     const std::type_info *userType = nullptr;
+    bool optional = false;
+    std::shared_ptr<const std::vector<CallbackParameter>> alternatives;
 };
 
 class Callback {
@@ -122,6 +137,30 @@ class CallbackReader {
         return value;
     }
 
+    template <typename Enum> [[nodiscard]] Enum getEnum() const {
+        using Underlying = std::underlying_type_t<Enum>;
+        constexpr double maxSafeInteger = 9007199254740991.0;
+        const double lower =
+            std::max(static_cast<double>(std::numeric_limits<Underlying>::min()),
+                     -maxSafeInteger);
+        const double upper =
+            std::min(static_cast<double>(std::numeric_limits<Underlying>::max()),
+                     maxSafeInteger);
+        const auto value = static_cast<std::int64_t>(getIntegral(lower, upper));
+        if (m_stateContext == nullptr ||
+            !m_stateContext->isEnumRegistered(typeid(Enum))) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: this enum is not registered"});
+        }
+        if (!m_stateContext->isEnumValue(typeid(Enum), value)) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: invalid value for registered enum"});
+        }
+        return static_cast<Enum>(static_cast<Underlying>(value));
+    }
+
     [[nodiscard]] std::string getString() const {
         requireType(LUA_TSTRING, "string");
         std::size_t length = 0;
@@ -138,6 +177,52 @@ class CallbackReader {
         }
         const auto *first = static_cast<const std::byte *>(data);
         return Buffer(std::vector<std::byte>(first, first + length));
+    }
+
+    [[nodiscard]] bool isNil() const noexcept {
+        return lua_type(m_state, m_index) == LUA_TNIL;
+    }
+
+    [[nodiscard]] bool matches(const CallbackParameter &parameter) const {
+        const int actualType = lua_type(m_state, m_index);
+        if (parameter.optional && actualType == LUA_TNIL) {
+            return true;
+        }
+        if (parameter.kind == CallbackParameterKind::variant) {
+            if (!parameter.alternatives) {
+                return false;
+            }
+            for (const CallbackParameter &alternative :
+                 *parameter.alternatives) {
+                if (matches(alternative)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        switch (parameter.kind) {
+        case CallbackParameterKind::boolean:
+            return actualType == LUA_TBOOLEAN;
+        case CallbackParameterKind::number:
+            return actualType == LUA_TNUMBER;
+        case CallbackParameterKind::string:
+            return actualType == LUA_TSTRING;
+        case CallbackParameterKind::buffer:
+            return actualType == LUA_TBUFFER;
+        case CallbackParameterKind::userType:
+            if (m_stateContext == nullptr || parameter.userType == nullptr) {
+                return false;
+            }
+            {
+                const int tag =
+                    m_stateContext->userTypeTag(*parameter.userType);
+                return tag >= 0 &&
+                       lua_touserdatatagged(m_state, m_index, tag) != nullptr;
+            }
+        case CallbackParameterKind::variant:
+            return false;
+        }
+        return false;
     }
 
     template <typename T> [[nodiscard]] T &getUserType() const {
@@ -282,10 +367,32 @@ template <typename T> struct SharedUserTypeTraits<std::shared_ptr<T>> {
     using type = T;
 };
 
+template <typename Value> struct CallbackOptionalTraits {
+    static constexpr bool value = false;
+};
+
+template <typename T>
+struct CallbackOptionalTraits<std::optional<T>> {
+    static constexpr bool value = true;
+    using type = T;
+};
+
+template <typename Value> struct CallbackVariantTraits {
+    static constexpr bool value = false;
+};
+
+template <typename... Values>
+struct CallbackVariantTraits<std::variant<Values...>> {
+    static constexpr bool value = true;
+    using types = std::tuple<Values...>;
+};
+
 template <typename Value>
 concept CallbackUserType = std::is_class_v<Value> && !GettableValue<Value> &&
                            std::same_as<Value, std::remove_cvref_t<Value>> &&
-                           !SharedUserTypeTraits<Value>::value;
+                           !SharedUserTypeTraits<Value>::value &&
+                           !CallbackOptionalTraits<Value>::value &&
+                           !CallbackVariantTraits<Value>::value;
 
 template <typename Value>
 concept CallbackSharedUserType =
@@ -300,6 +407,11 @@ concept CallbackUserTypeArgument =
     !std::is_volatile_v<std::remove_reference_t<Argument>> &&
     CallbackUserType<std::remove_cvref_t<Argument>>;
 
+template <typename Value>
+concept CallbackEnumValue =
+    std::is_enum_v<Value> &&
+    std::same_as<Value, std::remove_cvref_t<Value>>;
+
 template <typename Argument>
 concept CallbackSharedUserTypeArgument =
     CallbackSharedUserType<Argument> &&
@@ -307,18 +419,43 @@ concept CallbackSharedUserTypeArgument =
      std::is_const_v<std::remove_reference_t<Argument>>);
 
 template <typename Value>
-concept CallbackReturnValue =
+concept CallbackReturnLeafValue =
     (SettableValue<Value> && std::same_as<Value, std::remove_cvref_t<Value>>) ||
     (CallbackUserType<Value> && std::is_move_constructible_v<Value>) ||
-    (CallbackSharedUserType<Value> && std::is_move_constructible_v<Value>);
+    (CallbackSharedUserType<Value> && std::is_move_constructible_v<Value>) ||
+    CallbackEnumValue<Value>;
 
 template <typename Value>
-concept CallbackArgumentValue =
+concept CallbackArgumentLeafValue =
     (GettableValue<Value> && !std::same_as<Value, Function> &&
      !std::same_as<Value, Table> &&
      std::same_as<Value, std::remove_cvref_t<Value>>) ||
     CallbackUserTypeArgument<Value> ||
-    CallbackSharedUserTypeArgument<Value>;
+    CallbackSharedUserTypeArgument<Value> || CallbackEnumValue<Value>;
+
+template <typename Value>
+concept CallbackReturnValue =
+    CallbackReturnLeafValue<Value> ||
+    (CallbackOptionalTraits<std::remove_cvref_t<Value>>::value &&
+     CallbackReturnLeafValue<typename CallbackOptionalTraits<
+         std::remove_cvref_t<Value>>::type>) ||
+    (CallbackVariantTraits<std::remove_cvref_t<Value>>::value &&
+     []<typename... Alternatives>(std::tuple<Alternatives...>) {
+         return (CallbackReturnLeafValue<Alternatives> && ...);
+     }(typename CallbackVariantTraits<
+         std::remove_cvref_t<Value>>::types{}));
+
+template <typename Value>
+concept CallbackArgumentValue =
+    CallbackArgumentLeafValue<Value> ||
+    (CallbackOptionalTraits<std::remove_cvref_t<Value>>::value &&
+     CallbackArgumentLeafValue<typename CallbackOptionalTraits<
+         std::remove_cvref_t<Value>>::type>) ||
+    (CallbackVariantTraits<std::remove_cvref_t<Value>>::value &&
+     []<typename... Alternatives>(std::tuple<Alternatives...>) {
+         return (CallbackArgumentLeafValue<Alternatives> && ...);
+     }(typename CallbackVariantTraits<
+         std::remove_cvref_t<Value>>::types{}));
 
 template <typename Return, typename Arguments>
 struct CallbackSignatureSupported : std::false_type {};
@@ -345,6 +482,9 @@ struct IsCallbackCallable<
 
 template <typename Callable>
 concept CallbackCallable = IsCallbackCallable<Callable>::value;
+
+bool callbackParameterTypesOverlap(const CallbackParameter &left,
+                                   const CallbackParameter &right);
 
 template <typename T, typename MemberFunction> struct UserTypeMethodAdapter;
 
@@ -540,6 +680,46 @@ template <typename Value> void validateCallbackReturn(const Value &value) {
 }
 
 template <typename Value>
+void validateCallbackReturn(const Value &value,
+                            const StateContext &stateContext) {
+    using T = std::remove_cvref_t<Value>;
+    if constexpr (CallbackEnumValue<T>) {
+        const long double integer =
+            static_cast<long double>(std::to_underlying(value));
+        constexpr long double maxSafeInteger = 9007199254740991.0L;
+        if (integer < -maxSafeInteger || integer > maxSafeInteger) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::range,
+                .message = "lunaris: enum value is outside the exact Luau "
+                           "integer range"});
+        }
+        if (!stateContext.isEnumRegistered(typeid(T))) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: this enum is not registered"});
+        }
+        if (!stateContext.isEnumValue(
+                typeid(T), static_cast<std::int64_t>(integer))) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: callback returned an invalid enum value"});
+        }
+    } else if constexpr (CallbackOptionalTraits<T>::value) {
+        if (value) {
+            validateCallbackReturn(*value, stateContext);
+        }
+    } else if constexpr (CallbackVariantTraits<T>::value) {
+        std::visit(
+            [&stateContext](const auto &alternative) {
+                validateCallbackReturn(alternative, stateContext);
+            },
+            value);
+    } else {
+        validateCallbackReturn(value);
+    }
+}
+
+template <typename Value>
     requires CallbackReturnValue<std::remove_cvref_t<Value>>
 int pushCallbackReturn(lua_State *state, Value &&value,
                        const StateContext &stateContext) {
@@ -548,6 +728,8 @@ int pushCallbackReturn(lua_State *state, Value &&value,
         lua_pushboolean(state, value);
     } else if constexpr (std::same_as<T, double>) {
         lua_pushnumber(state, value);
+    } else if constexpr (CallbackEnumValue<T>) {
+        lua_pushnumber(state, static_cast<double>(std::to_underlying(value)));
     } else if constexpr (std::same_as<T, float> || GettableInteger<T>) {
         lua_pushnumber(state, static_cast<double>(value));
     } else if constexpr (std::same_as<T, std::string> ||
@@ -559,6 +741,22 @@ int pushCallbackReturn(lua_State *state, Value &&value,
         if (value.size() > 0) {
             std::memcpy(destination, value.data(), value.size());
         }
+    } else if constexpr (CallbackOptionalTraits<T>::value) {
+        if (!value) {
+            lua_pushnil(state);
+            return 1;
+        }
+        return pushCallbackReturn(state, *std::forward<Value>(value),
+                                  stateContext);
+    } else if constexpr (CallbackVariantTraits<T>::value) {
+        return std::visit(
+            [&state, &stateContext](auto &&alternative) {
+                return pushCallbackReturn(
+                    state,
+                    std::forward<decltype(alternative)>(alternative),
+                    stateContext);
+            },
+            std::forward<Value>(value));
     } else if constexpr (CallbackSharedUserType<T>) {
         using UserType = typename SharedUserTypeTraits<T>::type;
         const int tag = stateContext.userTypeTag(typeid(UserType));
@@ -616,14 +814,12 @@ template <typename Callable> class CallbackModel final : public Callback {
           m_callable(std::move(callable)) {
         m_parameters = makeParameters(
             std::make_index_sequence<std::tuple_size_v<Arguments>>{});
-        validateUserTypes(
+        validateBoundType<Value>();
+        validateBoundVariant<Value>();
+        validateArgumentTypes(
             std::make_index_sequence<std::tuple_size_v<Arguments>>{});
-        if constexpr (CallbackUserType<Value>) {
-            requireRegisteredUserType<Value>();
-        } else if constexpr (CallbackSharedUserType<Value>) {
-            requireRegisteredUserType<
-                typename SharedUserTypeTraits<Value>::type>();
-        }
+        validateArgumentVariants(
+            std::make_index_sequence<std::tuple_size_v<Arguments>>{});
     }
 
     std::span<const CallbackParameter> parameters() const noexcept override {
@@ -682,7 +878,7 @@ template <typename Callable> class CallbackModel final : public Callback {
                                    std::tuple_size_v<Arguments>>{}));
                 }
                 if (result) {
-                    validateCallbackReturn(*result);
+                    validateCallbackReturn(*result, *m_stateContext);
                 }
             } catch (const std::exception &error) {
                 lua_pushstring(state, error.what());
@@ -708,9 +904,21 @@ template <typename Callable> class CallbackModel final : public Callback {
     template <typename Argument>
     static CallbackParameter makeParameter() {
         using T = std::remove_cvref_t<Argument>;
-        if constexpr (std::same_as<T, bool>) {
+        if constexpr (CallbackOptionalTraits<T>::value) {
+            auto parameter =
+                makeParameter<typename CallbackOptionalTraits<T>::type>();
+            parameter.optional = true;
+            return parameter;
+        } else if constexpr (CallbackVariantTraits<T>::value) {
+            using Types = typename CallbackVariantTraits<T>::types;
+            return makeVariantParameter<T>(
+                std::make_index_sequence<std::tuple_size_v<Types>>{});
+        } else if constexpr (std::same_as<T, bool>) {
             return {CallbackParameterKind::boolean};
-        } else if constexpr (std::same_as<T, std::string>) {
+        } else if constexpr (std::same_as<T, std::string> ||
+                             std::same_as<T, std::string_view> ||
+                             std::same_as<T, const char *> ||
+                             std::same_as<T, char *>) {
             return {CallbackParameterKind::string};
         } else if constexpr (std::same_as<T, Buffer>) {
             return {CallbackParameterKind::buffer};
@@ -719,9 +927,24 @@ template <typename Callable> class CallbackModel final : public Callback {
         } else if constexpr (CallbackSharedUserType<T>) {
             using UserType = typename SharedUserTypeTraits<T>::type;
             return {CallbackParameterKind::userType, &typeid(UserType)};
+        } else if constexpr (CallbackEnumValue<T>) {
+            return {CallbackParameterKind::number};
         } else {
             return {CallbackParameterKind::number};
         }
+    }
+
+    template <typename Variant, std::size_t... Indices>
+    static CallbackParameter
+    makeVariantParameter(std::index_sequence<Indices...>) {
+        auto alternatives =
+            std::make_shared<std::vector<CallbackParameter>>();
+        alternatives->reserve(sizeof...(Indices));
+        (alternatives->push_back(
+             makeParameter<std::variant_alternative_t<Indices, Variant>>()),
+         ...);
+        return {CallbackParameterKind::variant, nullptr, false,
+                std::move(alternatives)};
     }
 
     template <std::size_t... Indices>
@@ -749,19 +972,81 @@ template <typename Callable> class CallbackModel final : public Callback {
         }
     }
 
-    template <typename Argument> void validateUserType() const {
-        if constexpr (CallbackUserTypeArgument<Argument>) {
-            requireRegisteredUserType<std::remove_cvref_t<Argument>>();
-        } else if constexpr (CallbackSharedUserTypeArgument<Argument>) {
+    template <typename T> void requireRegisteredEnum() const {
+        if (!m_stateContext || !m_stateContext->isOpen()) {
+            throw Error(
+                ErrorDetails{.kind = ErrorKind::state,
+                             .message = "lunaris: the State is closed"});
+        }
+        if (!m_stateContext->isEnumRegistered(typeid(T))) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: register this enum before binding the "
+                           "callback"});
+        }
+    }
+
+    template <typename T> void validateBoundType() const {
+        using ValueType = std::remove_cvref_t<T>;
+        if constexpr (CallbackEnumValue<ValueType>) {
+            requireRegisteredEnum<ValueType>();
+        } else if constexpr (CallbackUserType<ValueType>) {
+            requireRegisteredUserType<ValueType>();
+        } else if constexpr (CallbackSharedUserType<ValueType>) {
             requireRegisteredUserType<
-                typename SharedUserTypeTraits<
-                    std::remove_cvref_t<Argument>>::type>();
+                typename SharedUserTypeTraits<ValueType>::type>();
+        } else if constexpr (CallbackOptionalTraits<ValueType>::value) {
+            validateBoundType<typename CallbackOptionalTraits<ValueType>::type>();
+        } else if constexpr (CallbackVariantTraits<ValueType>::value) {
+            using Types = typename CallbackVariantTraits<ValueType>::types;
+            validateBoundTypes<Types>(
+                std::make_index_sequence<std::tuple_size_v<Types>>{});
+        }
+    }
+
+    template <typename Tuple, std::size_t... Indices>
+    void validateBoundTypes(std::index_sequence<Indices...>) const {
+        (validateBoundType<std::tuple_element_t<Indices, Tuple>>(), ...);
+    }
+
+    template <typename T> void validateBoundVariant() const {
+        using ValueType = std::remove_cvref_t<T>;
+        if constexpr (CallbackVariantTraits<ValueType>::value) {
+            using Types = typename CallbackVariantTraits<ValueType>::types;
+            validateVariantAlternatives<ValueType>(
+                std::make_index_sequence<std::tuple_size_v<Types>>{});
+        }
+    }
+
+    template <typename Variant, std::size_t... Indices>
+    void validateVariantAlternatives(std::index_sequence<Indices...>) const {
+        const std::array parameters{
+            makeParameter<std::variant_alternative_t<Indices, Variant>>()...};
+        for (std::size_t left = 0; left < parameters.size(); ++left) {
+            for (std::size_t right = left + 1; right < parameters.size();
+                 ++right) {
+                if (callbackParameterTypesOverlap(parameters[left],
+                                                  parameters[right])) {
+                    throw std::invalid_argument(
+                        "lunaris: variant alternatives have ambiguous Luau "
+                        "types");
+                }
+            }
         }
     }
 
     template <std::size_t... Indices>
-    void validateUserTypes(std::index_sequence<Indices...>) const {
-        (validateUserType<std::tuple_element_t<Indices, Arguments>>(), ...);
+    void validateArgumentTypes(std::index_sequence<Indices...>) const {
+        (validateBoundType<
+             std::tuple_element_t<Indices, Arguments>>(),
+         ...);
+    }
+
+    template <std::size_t... Indices>
+    void validateArgumentVariants(std::index_sequence<Indices...>) const {
+        (validateBoundVariant<
+             std::tuple_element_t<Indices, Arguments>>(),
+         ...);
     }
 
     template <std::size_t... Indices>
@@ -779,6 +1064,23 @@ template <typename Callable> class CallbackModel final : public Callback {
     static decltype(auto) readCallbackArgument(const CallbackReader &reader) {
         if constexpr (GettableValue<Argument>) {
             return readValue<Argument>(reader);
+        } else if constexpr (CallbackEnumValue<Argument>) {
+            return reader.template getEnum<Argument>();
+        } else if constexpr (CallbackOptionalTraits<
+                                 std::remove_cvref_t<Argument>>::value) {
+            using Optional = std::remove_cvref_t<Argument>;
+            using ValueType = typename CallbackOptionalTraits<Optional>::type;
+            if (reader.isNil()) {
+                return Optional{};
+            }
+            return Optional(std::in_place,
+                            readCallbackArgument<ValueType>(reader));
+        } else if constexpr (CallbackVariantTraits<
+                                 std::remove_cvref_t<Argument>>::value) {
+            using Variant = std::remove_cvref_t<Argument>;
+            return readVariantArgument<Variant>(
+                reader, std::make_index_sequence<
+                            std::variant_size_v<Variant>>{});
         } else if constexpr (CallbackSharedUserTypeArgument<Argument>) {
             using UserType = typename SharedUserTypeTraits<
                 std::remove_cvref_t<Argument>>::type;
@@ -788,10 +1090,78 @@ template <typename Callable> class CallbackModel final : public Callback {
         }
     }
 
+    template <typename Variant, std::size_t... Indices>
+    static Variant readVariantArgument(
+        const CallbackReader &reader,
+        std::index_sequence<Indices...>) {
+        std::optional<Variant> value;
+        ([&] {
+            if (!value) {
+                using Alternative =
+                    std::variant_alternative_t<Indices, Variant>;
+                if (reader.matches(makeParameter<Alternative>())) {
+                    value.emplace(
+                        std::in_place_index<Indices>,
+                        readCallbackArgument<Alternative>(reader));
+                }
+            }
+        }(),
+         ...);
+        if (!value) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message =
+                    "lunaris: no variant alternative matches the Luau value"});
+        }
+        return std::move(*value);
+    }
+
     std::shared_ptr<StateContext> m_stateContext;
     Callable m_callable;
     std::vector<CallbackParameter> m_parameters;
 };
+
+inline bool callbackParameterTypesOverlap(const CallbackParameter &left,
+                                          const CallbackParameter &right) {
+    if (left.kind == CallbackParameterKind::variant && left.alternatives) {
+        for (const CallbackParameter &alternative : *left.alternatives) {
+            if (callbackParameterTypesOverlap(alternative, right)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (right.kind == CallbackParameterKind::variant && right.alternatives) {
+        for (const CallbackParameter &alternative : *right.alternatives) {
+            if (callbackParameterTypesOverlap(left, alternative)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (left.optional && right.optional) {
+        return true;
+    }
+    if (left.kind != right.kind) {
+        return false;
+    }
+    return left.kind != CallbackParameterKind::userType ||
+           left.userType == right.userType;
+}
+
+inline bool callbackSignaturesOverlap(
+    std::span<const CallbackParameter> left,
+    std::span<const CallbackParameter> right) {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        if (!callbackParameterTypesOverlap(left[i], right[i])) {
+            return false;
+        }
+    }
+    return true;
+}
 
 class OverloadCallback final : public Callback {
   public:
@@ -805,7 +1175,8 @@ class OverloadCallback final : public Callback {
                 if (other.get() == callback.get()) {
                     continue;
                 }
-                if (sameSignature(parameters, other->parameters())) {
+                if (callbackSignaturesOverlap(parameters,
+                                               other->parameters())) {
                     throw std::invalid_argument(
                         "lunaris: duplicate callback overload signature");
                 }
@@ -839,65 +1210,13 @@ class OverloadCallback final : public Callback {
     }
 
   private:
-    static bool sameSignature(std::span<const CallbackParameter> left,
-                              std::span<const CallbackParameter> right) {
-        if (left.size() != right.size()) {
-            return false;
-        }
-        for (std::size_t i = 0; i < left.size(); ++i) {
-            if (left[i].kind != right[i].kind) {
-                return false;
-            }
-            if (left[i].kind == CallbackParameterKind::userType &&
-                left[i].userType != right[i].userType) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool matches(lua_State *state,
                  std::span<const CallbackParameter> parameters) const {
         for (std::size_t i = 0; i < parameters.size(); ++i) {
-            const CallbackParameter &parameter = parameters[i];
-            const int actualType = lua_type(state, static_cast<int>(i + 1));
-            switch (parameter.kind) {
-            case CallbackParameterKind::boolean:
-                if (actualType != LUA_TBOOLEAN) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::number:
-                if (actualType != LUA_TNUMBER) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::string:
-                if (actualType != LUA_TSTRING) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::buffer:
-                if (actualType != LUA_TBUFFER) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::userType:
-                if (parameter.userType == nullptr ||
-                    lua_type(state, static_cast<int>(i + 1)) == LUA_TNIL) {
-                    return false;
-                }
-                {
-                    const std::type_info &userType = *parameter.userType;
-                    const int tag =
-                        m_stateContext->userTypeTag(userType);
-                    if (tag < 0 ||
-                        lua_touserdatatagged(
-                            state, static_cast<int>(i + 1), tag) == nullptr) {
-                        return false;
-                    }
-                }
-                break;
+            if (!CallbackReader{state, static_cast<int>(i + 1),
+                                m_stateContext.get()}
+                     .matches(parameters[i])) {
+                return false;
             }
         }
         return true;
@@ -919,7 +1238,8 @@ class MethodOverloadCallback final : public Callback {
                 if (other.get() == callback.get()) {
                     continue;
                 }
-                if (sameSignature(parameters, externalParameters(other))) {
+                if (callbackSignaturesOverlap(parameters,
+                                              externalParameters(other))) {
                     throw std::invalid_argument(
                         "lunaris: duplicate UserType method overload "
                         "signature");
@@ -959,63 +1279,13 @@ class MethodOverloadCallback final : public Callback {
         return parameters.subspan(1);
     }
 
-    static bool sameSignature(std::span<const CallbackParameter> left,
-                              std::span<const CallbackParameter> right) {
-        if (left.size() != right.size()) {
-            return false;
-        }
-        for (std::size_t i = 0; i < left.size(); ++i) {
-            if (left[i].kind != right[i].kind) {
-                return false;
-            }
-            if (left[i].kind == CallbackParameterKind::userType &&
-                left[i].userType != right[i].userType) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool matches(lua_State *state,
                  std::span<const CallbackParameter> parameters) const {
         for (std::size_t i = 0; i < parameters.size(); ++i) {
-            const int index = static_cast<int>(i + 2);
-            const CallbackParameter &parameter = parameters[i];
-            const int actualType = lua_type(state, index);
-            switch (parameter.kind) {
-            case CallbackParameterKind::boolean:
-                if (actualType != LUA_TBOOLEAN) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::number:
-                if (actualType != LUA_TNUMBER) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::string:
-                if (actualType != LUA_TSTRING) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::buffer:
-                if (actualType != LUA_TBUFFER) {
-                    return false;
-                }
-                break;
-            case CallbackParameterKind::userType:
-                if (parameter.userType == nullptr) {
-                    return false;
-                }
-                {
-                    const int tag =
-                        m_stateContext->userTypeTag(*parameter.userType);
-                    if (tag < 0 ||
-                        lua_touserdatatagged(state, index, tag) == nullptr) {
-                        return false;
-                    }
-                }
-                break;
+            if (!CallbackReader{state, static_cast<int>(i + 2),
+                                m_stateContext.get()}
+                     .matches(parameters[i])) {
+                return false;
             }
         }
         return true;

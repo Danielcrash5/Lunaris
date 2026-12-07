@@ -1,9 +1,19 @@
 // Shows how to expose C++ callbacks to Luau, including an expected error.
 #include <lunaris/state.h>
 
+#include <cstdint>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <variant>
+
+namespace {
+enum class Color : std::uint8_t {
+    red = 1,
+    blue = 4,
+};
+} // namespace
 
 int main() {
     try {
@@ -18,9 +28,24 @@ int main() {
         //! [register callback overloads]
         state.setFunction(
             "describe",
-            [](int value) { return std::string("integer:") + std::to_string(value); },
+            [](int value) {
+                return std::string("integer:") + std::to_string(value);
+            },
             [](std::string value) { return std::string("string:") + value; });
         //! [register callback overloads]
+
+        state.registerEnum<Color>(Color::red, Color::blue);
+        state.setFunction("isBlue",
+                          [](Color color) { return color == Color::blue; });
+        state.setFunction("incrementIfSet", [](std::optional<int> value)
+                                                 -> std::optional<int> {
+            if (!value) {
+                return std::nullopt;
+            }
+            return *value + 1;
+        });
+        using Value = std::variant<bool, std::string>;
+        state.setFunction("echo", [](Value value) { return value; });
 
         const auto result = state.script("return add(19, 23)");
         if (result.get<int>(0) != 42) {
@@ -45,6 +70,17 @@ int main() {
         if (failure ||
             failure.error().kind() != lunaris::ErrorKind::runtime) {
             std::cerr << "Expected the callback error to reach Luau\n";
+            return 1;
+        }
+
+        const auto boundValues = state.script(
+            "return isBlue(4), incrementIfSet(nil) == nil, "
+            "incrementIfSet(4), echo(true), echo('text')");
+        if (boundValues.size() != 5 || !boundValues.get<bool>(0) ||
+            !boundValues.get<bool>(1) || boundValues.get<int>(2) != 5 ||
+            !boundValues.get<bool>(3) ||
+            boundValues.get<std::string>(4) != "text") {
+            std::cerr << "Enum, optional, or variant binding failed\n";
             return 1;
         }
 

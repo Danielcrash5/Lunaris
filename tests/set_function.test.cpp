@@ -3,11 +3,14 @@
 #include <lunaris/state.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace {
 using lunaris::Error;
@@ -18,6 +21,11 @@ using lunaris::Library;
 using lunaris::State;
 
 struct NonStandardException {};
+
+enum class Color : std::uint8_t {
+    red = 1,
+    blue = 4,
+};
 } // namespace
 
 TEST(SetFunctionTest, RegistersCallableAndReturnsItsValue) {
@@ -192,6 +200,75 @@ TEST(SetFunctionTest, RejectsNoMatchingOverloadAndDuplicateSignatures) {
                           [](int value) { return value; },
                           [](double value) { return value; }),
         std::invalid_argument);
+}
+
+TEST(SetFunctionTest, EnumCallbacksValidateRegisteredIntegerValues) {
+    State state;
+    state.registerEnum<Color>(Color::red, Color::blue);
+    state.setFunction("isBlue", [](Color color) {
+        return color == Color::blue;
+    });
+    state.setFunction("invalidColor", [] { return static_cast<Color>(7); });
+
+    EXPECT_TRUE(state.script("return isBlue(4)").get<bool>(0));
+
+    const auto invalidArgument = state.safeScript("isBlue(5)");
+    ASSERT_FALSE(invalidArgument.has_value());
+    EXPECT_EQ(invalidArgument.error().kind(), ErrorKind::runtime);
+
+    const auto invalidReturn = state.safeScript("invalidColor()");
+    ASSERT_FALSE(invalidReturn.has_value());
+    EXPECT_EQ(invalidReturn.error().kind(), ErrorKind::runtime);
+    EXPECT_EQ(invalidReturn.error().what(),
+              std::string("lunaris: callback returned an invalid enum value"));
+}
+
+TEST(SetFunctionTest, OptionalCallbacksMapNilToNoValue) {
+    State state;
+    state.setFunction("increment", [](std::optional<int> value)
+                                         -> std::optional<int> {
+        if (!value) {
+            return std::nullopt;
+        }
+        return *value + 1;
+    });
+
+    const auto result =
+        state.script("return increment(nil) == nil, increment(9)");
+
+    ASSERT_EQ(result.size(), 2U);
+    EXPECT_TRUE(result.get<bool>(0));
+    EXPECT_EQ(result.get<int>(1), 10);
+
+    EXPECT_THROW(
+        state.setFunction("ambiguousOptional",
+                          [](std::optional<int>) { return 1; },
+                          [](std::optional<std::string>) { return 2; }),
+        std::invalid_argument);
+}
+
+TEST(SetFunctionTest, VariantCallbacksSelectExactLuauTypes) {
+    using Value = std::variant<bool, std::string>;
+    State state;
+    state.setFunction("echo", [](Value value) { return value; });
+
+    const auto result = state.script("return echo(true), echo('text')");
+
+    ASSERT_EQ(result.size(), 2U);
+    EXPECT_TRUE(result.get<bool>(0));
+    EXPECT_EQ(result.get<std::string>(1), "text");
+
+    const auto mismatch = state.safeScript("echo(5)");
+    ASSERT_FALSE(mismatch.has_value());
+    EXPECT_EQ(mismatch.error().kind(), ErrorKind::runtime);
+}
+
+TEST(SetFunctionTest, RejectsAmbiguousVariantAlternatives) {
+    State state;
+    using Ambiguous = std::variant<int, double>;
+
+    EXPECT_THROW(state.setFunction("ambiguous", [](Ambiguous) { return 0; }),
+                 std::invalid_argument);
 }
 
 TEST(SetFunctionTest, ClosedStateIsReportedBeforeCallbackRegistration) {

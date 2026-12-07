@@ -4,8 +4,10 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <typeindex>
@@ -98,6 +100,13 @@ class StateContext {
     /// @return The registered name, or an empty view if the tag is unknown.
     [[nodiscard]] std::string_view userTypeName(int tag) const noexcept;
 
+    /// @brief Registers and validates the underlying values of a C++ enum.
+    void registerEnum(const std::type_info &type,
+                      std::span<const std::int64_t> values);
+    [[nodiscard]] bool isEnumRegistered(const std::type_info &type) const noexcept;
+    [[nodiscard]] bool isEnumValue(const std::type_info &type,
+                                   std::int64_t value) const noexcept;
+
     /// @brief Returns the constructor overload set registered for a type.
     [[nodiscard]] std::shared_ptr<Callback>
     userTypeConstructor(int tag) const;
@@ -144,6 +153,7 @@ class StateContext {
     std::vector<std::string> m_userTypeNames;
     std::unordered_map<std::type_index, int> m_userTypeTags;
     std::unordered_map<int, std::shared_ptr<Callback>> m_userTypeConstructors;
+    std::unordered_map<std::type_index, std::vector<std::int64_t>> m_enumValues;
 };
 
 /// @brief Installs a per-operation deadline while a VM call is in progress.

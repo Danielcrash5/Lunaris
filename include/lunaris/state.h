@@ -269,10 +269,13 @@ class State {
     /// @brief Registers a C++ callable as a global Luau function.
     ///
     /// The callable takes zero or more supported values by value, registered
-    /// UserTypes by `T&` or `const T&`, or `std::shared_ptr<T>` by value or
-    /// const reference; the latter accepts only userdata created from a shared
-    /// pointer. It returns `void`, one supported value, a registered UserType
-    /// by value or `std::shared_ptr<T>`, or
+    /// UserTypes by `T&` or `const T&`, `std::shared_ptr<T>` by value or const
+    /// reference, registered enums by value, and supported `std::optional<T>`
+    /// or `std::variant<T...>` values. A shared-pointer argument accepts only
+    /// userdata created from a shared pointer. It returns `void`, one
+    /// supported value, a registered UserType by value or
+    /// `std::shared_ptr<T>`, a registered enum, or supported optional and
+    /// variant values.
     /// `std::expected<Value, Error>`. Returning `void` or
     /// `std::expected<void, Error>` produces no Luau results. Supported
     /// non-UserType values follow GettableValue and SettableValue. UserType
@@ -353,6 +356,41 @@ class State {
         (void)m_context->registerUserType(typeid(T), name,
                                           detail::destroyUserType<T>);
         return UserTypeBuilder<T>(*this);
+    }
+
+    /// @brief Registers the valid integer values of a C++ enum for callbacks.
+    ///
+    /// Luau represents enums as numbers. Values not listed here are rejected
+    /// when a callback reads or returns the enum.
+    /// @tparam Enum The enum type.
+    /// @param values The allowed enumerators; duplicates are rejected.
+    /// @throws Error with ErrorKind::state if this State is closed.
+    /// @throws std::invalid_argument for duplicate, conflicting, or
+    /// non-exactly-representable values.
+    template <typename Enum, typename... Values>
+        requires(std::is_enum_v<Enum> && sizeof...(Values) > 0 &&
+                 (std::same_as<Enum, Values> && ...))
+    void registerEnum(Values... values) {
+        if (!m_context || !m_context->isOpen()) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::state,
+                .message = "lunaris: the State is closed"});
+        }
+        constexpr long double maxSafeInteger = 9007199254740991.0L;
+        const auto toInteger = [](Enum value) {
+            using Underlying = std::underlying_type_t<Enum>;
+            const Underlying integer = std::to_underlying(value);
+            const long double numeric = static_cast<long double>(integer);
+            if (numeric < -maxSafeInteger || numeric > maxSafeInteger) {
+                throw std::invalid_argument(
+                    "lunaris: enum value is outside the exact Luau integer "
+                    "range");
+            }
+            return static_cast<std::int64_t>(integer);
+        };
+        const std::array<std::int64_t, sizeof...(Values)> allowed{
+            toInteger(values)...};
+        m_context->registerEnum(typeid(Enum), allowed);
     }
 
     /// @brief Creates a coroutine that starts by calling a Function.

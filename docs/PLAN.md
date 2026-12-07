@@ -287,7 +287,7 @@ Phasen werden vor deren Start konkretisiert.
 - [x] `std::shared_ptr<T>`-Ownership hat Tests und Examples.
 - [x] UserType-Konstruktoren sind als `Object.new(...)` aus Luau aufrufbar;
       Overload-Auswahl und erzeugte Userdata sind getestet und dokumentiert.
-- [ ] Enum-, `std::optional`- und `std::variant`-Bindings haben jeweils
+- [x] Enum-, `std::optional`- und `std::variant`-Bindings haben jeweils
       eigene Tests und Examples.
 - [ ] Der Tag-Fallback funktioniert über dem Luau-Taglimit; Typprüfung und
       Metamethoden bleiben erhalten.
