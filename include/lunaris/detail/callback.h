@@ -17,8 +17,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <typeinfo>
@@ -26,6 +28,19 @@
 #include <vector>
 
 namespace lunaris::detail {
+
+enum class CallbackParameterKind : std::uint8_t {
+    boolean,
+    number,
+    string,
+    buffer,
+    userType,
+};
+
+struct CallbackParameter {
+    CallbackParameterKind kind;
+    const std::type_info *userType = nullptr;
+};
 
 class Callback {
   public:
@@ -38,6 +53,7 @@ class Callback {
     Callback &operator=(Callback &&) = delete;
 
     virtual int invoke(lua_State *state) = 0;
+    virtual std::span<const CallbackParameter> parameters() const noexcept = 0;
 };
 
 using CallbackHandle = std::shared_ptr<Callback>;
@@ -463,11 +479,17 @@ template <typename Callable> class CallbackModel final : public Callback {
     CallbackModel(std::shared_ptr<StateContext> stateContext, Callable callable)
         : m_stateContext(std::move(stateContext)),
           m_callable(std::move(callable)) {
+        m_parameters = makeParameters(
+            std::make_index_sequence<std::tuple_size_v<Arguments>>{});
         validateUserTypes(
             std::make_index_sequence<std::tuple_size_v<Arguments>>{});
         if constexpr (CallbackUserType<Value>) {
             requireRegisteredUserType<Value>();
         }
+    }
+
+    std::span<const CallbackParameter> parameters() const noexcept override {
+        return m_parameters;
     }
 
     int invoke(lua_State *state) override {
@@ -545,6 +567,33 @@ template <typename Callable> class CallbackModel final : public Callback {
     }
 
   private:
+    template <typename Argument>
+    static CallbackParameter makeParameter() {
+        using T = std::remove_cvref_t<Argument>;
+        if constexpr (std::same_as<T, bool>) {
+            return {CallbackParameterKind::boolean};
+        } else if constexpr (std::same_as<T, std::string>) {
+            return {CallbackParameterKind::string};
+        } else if constexpr (std::same_as<T, Buffer>) {
+            return {CallbackParameterKind::buffer};
+        } else if constexpr (CallbackUserType<T>) {
+            return {CallbackParameterKind::userType, &typeid(T)};
+        } else {
+            return {CallbackParameterKind::number};
+        }
+    }
+
+    template <std::size_t... Indices>
+    std::vector<CallbackParameter>
+    makeParameters(std::index_sequence<Indices...>) const {
+        std::vector<CallbackParameter> parameters;
+        parameters.reserve(sizeof...(Indices));
+        (parameters.push_back(
+             makeParameter<std::tuple_element_t<Indices, Arguments>>()),
+         ...);
+        return parameters;
+    }
+
     template <typename T> void requireRegisteredUserType() const {
         if (!m_stateContext || !m_stateContext->isOpen()) {
             throw Error(
@@ -592,6 +641,234 @@ template <typename Callable> class CallbackModel final : public Callback {
 
     std::shared_ptr<StateContext> m_stateContext;
     Callable m_callable;
+    std::vector<CallbackParameter> m_parameters;
+};
+
+class OverloadCallback final : public Callback {
+  public:
+    OverloadCallback(std::vector<CallbackHandle> callbacks,
+                     std::shared_ptr<StateContext> stateContext)
+        : m_callbacks(std::move(callbacks)),
+          m_stateContext(std::move(stateContext)) {
+        for (const CallbackHandle &callback : m_callbacks) {
+            const auto parameters = callback->parameters();
+            for (const CallbackHandle &other : m_callbacks) {
+                if (other.get() == callback.get()) {
+                    continue;
+                }
+                if (sameSignature(parameters, other->parameters())) {
+                    throw std::invalid_argument(
+                        "lunaris: duplicate callback overload signature");
+                }
+            }
+        }
+    }
+
+    std::span<const CallbackParameter> parameters() const noexcept override {
+        return {};
+    }
+
+    int invoke(lua_State *state) override {
+        const int argumentCount = lua_gettop(state);
+        for (const CallbackHandle &callback : m_callbacks) {
+            const auto parameters = callback->parameters();
+            if (parameters.size() != static_cast<std::size_t>(argumentCount)) {
+                continue;
+            }
+            if (matches(state, parameters)) {
+                return callback->invoke(state);
+            }
+        }
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::runtime,
+            .message = "lunaris: no matching callback overload"});
+    }
+
+  private:
+    static bool sameSignature(std::span<const CallbackParameter> left,
+                              std::span<const CallbackParameter> right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < left.size(); ++i) {
+            if (left[i].kind != right[i].kind) {
+                return false;
+            }
+            if (left[i].kind == CallbackParameterKind::userType &&
+                left[i].userType != right[i].userType) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool matches(lua_State *state,
+                 std::span<const CallbackParameter> parameters) const {
+        for (std::size_t i = 0; i < parameters.size(); ++i) {
+            const CallbackParameter &parameter = parameters[i];
+            const int actualType = lua_type(state, static_cast<int>(i + 1));
+            switch (parameter.kind) {
+            case CallbackParameterKind::boolean:
+                if (actualType != LUA_TBOOLEAN) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::number:
+                if (actualType != LUA_TNUMBER) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::string:
+                if (actualType != LUA_TSTRING) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::buffer:
+                if (actualType != LUA_TBUFFER) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::userType:
+                if (parameter.userType == nullptr ||
+                    lua_type(state, static_cast<int>(i + 1)) == LUA_TNIL) {
+                    return false;
+                }
+                {
+                    const std::type_info &userType = *parameter.userType;
+                    const int tag =
+                        m_stateContext->userTypeTag(userType);
+                    if (tag < 0 ||
+                        lua_touserdatatagged(
+                            state, static_cast<int>(i + 1), tag) == nullptr) {
+                        return false;
+                    }
+                }
+                break;
+            }
+        }
+        return true;
+    }
+
+    std::vector<CallbackHandle> m_callbacks;
+    std::shared_ptr<StateContext> m_stateContext;
+};
+
+class MethodOverloadCallback final : public Callback {
+  public:
+    MethodOverloadCallback(std::vector<CallbackHandle> callbacks,
+                           std::shared_ptr<StateContext> stateContext)
+        : m_callbacks(std::move(callbacks)),
+          m_stateContext(std::move(stateContext)) {
+        for (const CallbackHandle &callback : m_callbacks) {
+            const auto parameters = externalParameters(callback);
+            for (const CallbackHandle &other : m_callbacks) {
+                if (other.get() == callback.get()) {
+                    continue;
+                }
+                if (sameSignature(parameters, externalParameters(other))) {
+                    throw std::invalid_argument(
+                        "lunaris: duplicate UserType method overload "
+                        "signature");
+                }
+            }
+        }
+    }
+
+    std::span<const CallbackParameter> parameters() const noexcept override {
+        return {};
+    }
+
+    int invoke(lua_State *state) override {
+        const int argumentCount = lua_gettop(state) - 1;
+        for (const CallbackHandle &callback : m_callbacks) {
+            const auto parameters = externalParameters(callback);
+            if (parameters.size() !=
+                static_cast<std::size_t>(argumentCount)) {
+                continue;
+            }
+            if (matches(state, parameters)) {
+                return callback->invoke(state);
+            }
+        }
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::runtime,
+            .message = "lunaris: no matching UserType method overload"});
+    }
+
+  private:
+    static std::span<const CallbackParameter>
+    externalParameters(const CallbackHandle &callback) {
+        const auto parameters = callback->parameters();
+        if (parameters.empty()) {
+            return {};
+        }
+        return parameters.subspan(1);
+    }
+
+    static bool sameSignature(std::span<const CallbackParameter> left,
+                              std::span<const CallbackParameter> right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < left.size(); ++i) {
+            if (left[i].kind != right[i].kind) {
+                return false;
+            }
+            if (left[i].kind == CallbackParameterKind::userType &&
+                left[i].userType != right[i].userType) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool matches(lua_State *state,
+                 std::span<const CallbackParameter> parameters) const {
+        for (std::size_t i = 0; i < parameters.size(); ++i) {
+            const int index = static_cast<int>(i + 2);
+            const CallbackParameter &parameter = parameters[i];
+            const int actualType = lua_type(state, index);
+            switch (parameter.kind) {
+            case CallbackParameterKind::boolean:
+                if (actualType != LUA_TBOOLEAN) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::number:
+                if (actualType != LUA_TNUMBER) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::string:
+                if (actualType != LUA_TSTRING) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::buffer:
+                if (actualType != LUA_TBUFFER) {
+                    return false;
+                }
+                break;
+            case CallbackParameterKind::userType:
+                if (parameter.userType == nullptr) {
+                    return false;
+                }
+                {
+                    const int tag =
+                        m_stateContext->userTypeTag(*parameter.userType);
+                    if (tag < 0 ||
+                        lua_touserdatatagged(state, index, tag) == nullptr) {
+                        return false;
+                    }
+                }
+                break;
+            }
+        }
+        return true;
+    }
+
+    std::vector<CallbackHandle> m_callbacks;
+    std::shared_ptr<StateContext> m_stateContext;
 };
 
 } // namespace lunaris::detail

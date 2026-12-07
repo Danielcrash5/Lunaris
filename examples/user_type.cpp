@@ -14,6 +14,11 @@ struct Point {
         y += deltaY;
     }
 
+    void translate(double delta) {
+        x += delta;
+        y += delta;
+    }
+
     [[nodiscard]] double distanceFromOrigin() const {
         return std::hypot(x, y);
     }
@@ -24,7 +29,10 @@ int main() {
     try {
         lunaris::State state;
         state.registerUserType<Point>("Point")
-            .method("translate", &Point::translate)
+            .method(
+                "translate",
+                static_cast<void (Point::*)(double)>(&Point::translate),
+                static_cast<void (Point::*)(double, double)>(&Point::translate))
             .method("distanceFromOrigin", &Point::distanceFromOrigin)
             .property("x", &Point::x)
             .property("y", &Point::y);

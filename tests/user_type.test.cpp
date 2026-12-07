@@ -50,6 +50,19 @@ struct SecondType {
     int value;
 };
 
+struct OverloadCounter {
+    int value;
+
+    [[nodiscard]] int add(int amount) {
+        value += amount;
+        return value;
+    }
+
+    [[nodiscard]] std::string add(std::string text) {
+        return text;
+    }
+};
+
 struct ThrowingMove {
     int *moveCount;
 
@@ -159,6 +172,31 @@ TEST(UserTypeTest, RejectsConflictingNames) {
                  std::invalid_argument);
     EXPECT_THROW(state.registerUserType<SecondType>("FirstType"),
                  std::invalid_argument);
+}
+
+TEST(UserTypeTest, SelectsOverloadedMethodsByArgumentCountAndType) {
+    State state;
+    auto userType = state.registerUserType<OverloadCounter>("OverloadCounter");
+    state.setFunction("makeCounter", [] { return OverloadCounter{10}; });
+    userType.method(
+        "add",
+        static_cast<int (OverloadCounter::*)(int)>(&OverloadCounter::add),
+        static_cast<std::string (OverloadCounter::*)(std::string)>(
+            &OverloadCounter::add));
+
+    const auto result =
+        state.script("local item = makeCounter()\n"
+                     "item:add(5)\n"
+                     "return item:add('text')");
+
+    ASSERT_EQ(result.size(), 1U);
+    EXPECT_EQ(result.get<std::string>(0), "text");
+
+    const auto mismatch =
+        state.safeScript("local item = makeCounter()\nitem:add(true)",
+                         "bad_method_overload");
+    ASSERT_FALSE(mismatch.has_value());
+    EXPECT_EQ(mismatch.error().kind(), ErrorKind::runtime);
 }
 
 TEST(UserTypeTest, BindsMemberFunctionsAndProperties) {

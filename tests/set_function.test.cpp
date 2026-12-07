@@ -160,6 +160,40 @@ TEST(SetFunctionTest, RetainedFunctionKeepsCallbackAliveAfterGlobalChanges) {
     EXPECT_EQ(retained.call().get<int>(0), 1);
 }
 
+TEST(SetFunctionTest, SelectsOverloadsByArgumentCountAndExactType) {
+    State state;
+    state.setFunction(
+        "describe",
+        [] { return std::string("zero"); },
+        [](int value) { return std::string("integer:") + std::to_string(value); },
+        [](std::string value) { return std::string("string:") + value; });
+
+    const auto result = state.script(
+        "return describe(), describe(7), describe('hello')");
+
+    ASSERT_EQ(result.size(), 3U);
+    EXPECT_EQ(result.get<std::string>(0), "zero");
+    EXPECT_EQ(result.get<std::string>(1), "integer:7");
+    EXPECT_EQ(result.get<std::string>(2), "string:hello");
+}
+
+TEST(SetFunctionTest, RejectsNoMatchingOverloadAndDuplicateSignatures) {
+    State state;
+    state.setFunction("ping",
+                      [](int value) { return value; },
+                      [](std::string value) { return value.size(); });
+
+    const auto failure = state.safeScript("ping(true)", "bad_overload");
+    ASSERT_FALSE(failure.has_value());
+    EXPECT_EQ(failure.error().kind(), ErrorKind::runtime);
+
+    EXPECT_THROW(
+        state.setFunction("duplicate",
+                          [](int value) { return value; },
+                          [](double value) { return value; }),
+        std::invalid_argument);
+}
+
 TEST(SetFunctionTest, ClosedStateIsReportedBeforeCallbackRegistration) {
     State state;
     State moved(std::move(state));

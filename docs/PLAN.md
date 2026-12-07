@@ -281,7 +281,7 @@ Phasen werden vor deren Start konkretisiert.
 
 - [x] Der Allocator-Callback und die Speicherlimits funktionieren für normale
       und Sandbox-States; Default-, Custom- und Fehlerpfade sind getestet.
-- [ ] `setFunction`-Overloads und UserType-Methoden-Overloads haben jeweils
+- [x] `setFunction`-Overloads und UserType-Methoden-Overloads haben jeweils
       eigene Tests und Examples.
 - [ ] Custom-Properties und `std::shared_ptr<T>`-Ownership haben jeweils
       eigene Tests und Examples.

@@ -3,6 +3,7 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 int main() {
     try {
@@ -13,6 +14,13 @@ int main() {
             return left + right;
         });
         //! [register callback]
+
+        //! [register callback overloads]
+        state.setFunction(
+            "describe",
+            [](int value) { return std::string("integer:") + std::to_string(value); },
+            [](std::string value) { return std::string("string:") + value; });
+        //! [register callback overloads]
 
         const auto result = state.script("return add(19, 23)");
         if (result.get<int>(0) != 42) {

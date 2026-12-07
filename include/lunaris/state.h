@@ -25,6 +25,7 @@
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
+#include <vector>
 
 namespace lunaris {
 
@@ -282,11 +283,13 @@ class State {
     /// In a sandboxed State, registered functions are added to the protected
     /// base globals and are visible to sandbox environments.
     ///
-    /// @tparam Callable A callable with a non-overloaded, non-generic
+    /// @tparam Callables Callables with non-overloaded, non-generic
     /// `operator()`.
     /// @param name The global name to register. Names with null bytes are
     /// allowed.
-    /// @param callback The C++ callable to invoke from Luau.
+    /// @param callbacks One or more C++ callables to invoke from Luau.
+    /// Multiple callables form overloads selected by argument count and exact
+    /// Luau types. Duplicate signatures throw std::invalid_argument.
     /// @throws Error with ErrorKind::state if the State is closed.
     /// @throws Error with ErrorKind::runtime if the globals table is
     /// read-only.
@@ -296,12 +299,25 @@ class State {
     /// has not been registered in this State.
     /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
     /// state.
-    template <typename Callable>
-        requires detail::CallbackCallable<std::decay_t<Callable>>
-    void setFunction(std::string_view name, Callable &&callback) {
-        using Model = detail::CallbackModel<std::decay_t<Callable>>;
-        setFunctionImpl(name, std::make_shared<Model>(
-                                  m_context, std::forward<Callable>(callback)));
+    template <typename... Callables>
+        requires(sizeof...(Callables) > 0 &&
+                 (detail::CallbackCallable<std::decay_t<Callables>> && ...))
+    void setFunction(std::string_view name, Callables &&...callbacks) {
+        std::vector<std::shared_ptr<detail::Callback>> models;
+        models.reserve(sizeof...(Callables));
+        (
+            models.push_back(
+                std::make_shared<detail::CallbackModel<std::decay_t<Callables>>>(
+                    m_context, std::forward<Callables>(callbacks))),
+            ...);
+        if (models.size() == 1) {
+            setFunctionImpl(name, std::move(models.front()));
+            return;
+        }
+        setFunctionImpl(
+            name,
+            std::make_shared<detail::OverloadCallback>(std::move(models),
+                                                       m_context));
     }
 
     /// @brief Registers a C++ type for use in Luau callbacks.
@@ -435,15 +451,35 @@ template <typename T> class UserTypeBuilder {
     /// or property on T.
     /// @throws std::bad_alloc if Lunaris runs out of memory outside the Luau
     /// state.
-    template <typename MemberFunction>
-        requires detail::CallbackCallable<
-            detail::UserTypeMethodAdapter<T, MemberFunction>>
-    UserTypeBuilder &method(std::string_view name, MemberFunction member) {
+    /// Multiple member functions form overloads selected by argument count and
+    /// exact Luau types. Duplicate signatures throw std::invalid_argument.
+    template <typename... MemberFunctions>
+        requires(sizeof...(MemberFunctions) > 0 &&
+                 (detail::CallbackCallable<
+                      detail::UserTypeMethodAdapter<T, MemberFunctions>> &&
+                  ...))
+    UserTypeBuilder &method(std::string_view name,
+                            MemberFunctions... members) {
         const int tag = m_state->template requireUserTypeTag<T>();
-        using Adapter = detail::UserTypeMethodAdapter<T, MemberFunction>;
-        using Model = detail::CallbackModel<Adapter>;
+        std::vector<std::shared_ptr<detail::Callback>> models;
+        models.reserve(sizeof...(MemberFunctions));
+        (
+            [&] {
+                using Adapter =
+                    detail::UserTypeMethodAdapter<T, MemberFunctions>;
+                models.push_back(
+                    std::make_shared<detail::CallbackModel<Adapter>>(
+                        m_state->m_context, Adapter{members}));
+            }(),
+            ...);
+        if (models.size() == 1) {
+            m_state->setUserTypeMethodImpl(tag, name,
+                                           std::move(models.front()));
+            return *this;
+        }
         auto callback =
-            std::make_shared<Model>(m_state->m_context, Adapter{member});
+            std::make_shared<detail::MethodOverloadCallback>(std::move(models),
+                                                             m_state->m_context);
         m_state->setUserTypeMethodImpl(tag, name, std::move(callback));
         return *this;
     }
