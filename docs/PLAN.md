@@ -1,15 +1,16 @@
 # Lunaris – Plan
 
-Dieses Dokument ist der einzige Plan. Es bleibt kurz. Neue Ideen kommen in die
-Später-Liste, nicht in den Plan.
+Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
+bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
+in die Später-Liste.
 
-**Nächster Schritt:** Usertypes (Tabellenzeile 8, 0.3).
-Tabellenzeile 7 (`Coroutine`) ist fertig.
+**Nächster Schritt:** Sandbox (Tabellenzeile 9, 0.4).
+Tabellenzeilen 1–8 (0.1–0.3) sind fertig.
 
 ## Zielsatz
 
 Lunaris ist eine öffentliche, exception-basierte C++23-Bibliothek mit
-Sol3-Gefühl für Luau (MIT), die später Scripts sandboxen kann (CPU-Zeit,
+Sol3-Gefühl für Luau (MIT), die Scripts optional sandboxen kann (CPU-Zeit,
 Speicher, geschützte Globals).
 
 ## Regeln
@@ -52,11 +53,17 @@ Speicher, geschützte Globals).
   Reihenfolge, in der Objekte zerstört werden. Das Objekt hält den gemeinsamen
   Kontext. In Zeile 2 bietet es `size()` und `type(i)`, `get<T>` kommt mit
   Zeile 3.
-- `script` nimmt nur Quelltext (`std::string_view`) und einen Chunk-Namen,
-  kein `scriptFile`. Lunaris stellt dem Namen immer `=` voran. Der Name wird
-  für Luau nullterminiert kopiert.
-- `Error` trägt `kind` (`compile`, `runtime`, `memory`, `state`, `type`, `range`), Meldung, Chunk-Name, Zeile (`std::optional<std::uint32_t>`) und Traceback
-  ohne Lunaris-Frames. Bei Laufzeitfehlern kommen Chunk und Zeile aus
+- `script` und `safeScript` nehmen Quelltext (`std::string_view`) und einen
+  Chunk-Namen. `scriptFile` und `safeScriptFile` nehmen einen
+  `std::filesystem::path`: `.lua` und `.luau` enthalten Quelltext, `.luac`
+  Bytecode. Bytecode muss beim Laden explizit als vertrauenswürdig markiert
+  werden. Nicht unterstützte Endungen ergeben `std::invalid_argument`,
+  Datei-I/O-Fehler `ErrorKind::io`. Lunaris stellt Chunk-Namen immer `=`
+  voran und kopiert sie für Luau nullterminiert.
+- `Error` trägt `kind` (`compile`, `runtime`, `io`, `memory`, `timeout`,
+  `state`, `type`, `range`), Meldung, Chunk-Name, Zeile
+  (`std::optional<std::uint32_t>`) und Traceback ohne Lunaris-Frames. Bei
+  Laufzeitfehlern kommen Chunk und Zeile aus
   `lua_getinfo` im Message-Handler (erste Lua-Ebene), bei Compile-Fehlern aus
   der Meldung.
 - `get<T>` auf `ScriptResult` wirft wie der Rest der Bibliothek (Regel 4), es
@@ -126,7 +133,7 @@ Namen sind vorläufig.
 | Nr | Sol3 | Lunaris | Luau-Abweichung |
 |----|------|---------|-----------------|
 | 1 | `state`, `open_libraries` | `State`, `openLibraries(Library…)`, `openAllLibraries()` | kein `io`, `os` stark beschnitten, dafür `buffer` und `vector`. Libraries werden mit Name aufgerufen wie in `luaL_openlibs`. `luaL_sandbox` muss danach laufen |
-| 2 | `script`, `safe_script` | `script`, `safeScript` | Compiler erzeugt Bytecode, Compile-Fehler stecken im Bytecode. Intern getrennt in compile, load und run, öffentlich erst bei Bedarf (Bytecode-Cache). Fremd-Bytecode nur als „trusted“ |
+| 2 | `script`, `safe_script` | `script`, `safeScript`, `scriptFile`, `safeScriptFile` | Compiler erzeugt Bytecode, Compile-Fehler stecken im Bytecode. Intern getrennt in compile, load und run, öffentlich erst bei Bedarf (Bytecode-Cache). Dateien: `.lua`, `.luau`, trusted `.luac` |
 | 3 | Variablen, `get<T>` | `state["x"]`, `get<T>` | Zahlen sind nur `double`, Luau-`vector` bleibt Standardtyp, `buffer` als Kopie; eigene Vektortypen über C++-Bindings (Zeile 5) |
 | 4 | Lua-Funktionen aufrufen | `Function`, `safeCall` | Traceback im Message-Handler, Fehlerwerte sind nicht nur Strings |
 | 5 | C++-Funktionen binden | `setFunction` | `catch(...)` an der Grenze, `lua_error` erst nach dem try/catch |
@@ -134,10 +141,10 @@ Namen sind vorläufig.
 | 7 | Coroutinen (0.2) | `Coroutine`, `CoroutineStatus`, `ResumeResult` | `lua_newthread`, `lua_resume`, Handles dürfen nicht am Haupt-State hängen |
 | 8 | Usertypes (0.3) | | Userdata-Tags mit Destruktor, Zuordnung pro State, Member-Funktionen und Properties, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
 | 9 | Environments, Sandbox (0.4) | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
-| 10 | Container, `object` | | später |
+| 10 | Container, `object` | | geplant für 0.6 |
 
 Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, Zeile 8 ist 0.3 und
-Zeile 9 ist 0.4.
+Zeile 9 ist 0.4. Zeile 10 ist für 0.6 vorgesehen.
 
 ## Non-Goals
 
@@ -205,9 +212,17 @@ Zeile 9 ist 0.4.
 
 - [ ] Sandbox ist explizit aktivierbar; der bisherige globale Modus bleibt
       Standard
-- [ ] Sandbox-Umgebungen und Sandbox-Threads schützen Globals und Bibliotheken
-- [ ] Konfigurierbare CPU-Zeitlimits stoppen endlos laufende Scripts mit einem
-      dokumentierten Fehler
+- [ ] Sandbox-Umgebungen und Sandbox-Threads schützen Globals und Bibliotheken;
+      standardmäßig offen sind `base`, `coroutine`, `table`, `string`, `math`,
+      `utf8`, `bit32`, `buffer` und `vector`; `os` und `debug` bleiben zu
+- [ ] Ein konfigurierbares Wandzeitbudget in Millisekunden gilt pro
+      Script-Ausführung; der Interrupt stoppt Luau-Code, kann aber einen
+      laufenden C++-Callback nicht unterbrechen; Überschreitungen ergeben
+      `ErrorKind::timeout`, sobald die Kontrolle zu Luau zurückkehrt
+- [ ] `scriptFile` und `safeScriptFile` unterstützen `.lua`- und
+      `.luau`-Quelltext sowie explizit trusted `.luac`-Bytecode;
+      I/O-Fehler ergeben `ErrorKind::io`, nicht unterstützte Endungen
+      `std::invalid_argument`
 - [ ] Konfigurierbare Speicherlimits begrenzen den Luau-State und melden
       Speichermangel als `ErrorKind::memory`
 - [ ] Tests belegen Isolation, Schutz und beide Limits; globaler Modus bleibt
@@ -215,20 +230,48 @@ Zeile 9 ist 0.4.
 - [ ] Beispiel, Tests und Doxygen-Kommentare
 - [ ] `project(Lunaris VERSION 0.4.0)` und Git-Tag `v0.4.0`
 
-## Offene Entscheidungen
+## Roadmap nach 0.4 (vorläufig)
 
-- Sandbox: Einheit und Verhalten der CPU-Zeitlimits sowie zulässige
-  Bibliotheken im Sandbox-Modus
+Nur 0.4 ist aktuell offen. Versionsgrenzen und Akzeptanzkriterien der späteren
+Phasen werden vor deren Start konkretisiert.
+
+### 0.5 – C++-Bindings und UserTypes
+
+- Overloads für `setFunction` und UserType-Member-Bindings
+- UserType-Properties mit Gettern/Settern und read-only Properties
+- Explizite Shared-Ownership-Unterstützung für UserTypes
+- Zusätzliche Standardtypen, zunächst Enums, `std::optional` und `std::variant`
+- Metatable-Fallback, wenn das Luau-Userdata-Tag-Limit erreicht ist
+
+### 0.6 – Container und Luau-Typen
+
+- `Container` und `object`
+- Typisierte Luau-Deklarationen für gebundene C++-APIs
+
+### 0.7 – C++-Integration und Nebenläufigkeit
+
+- C++-Coroutine-Interop in beide Richtungen: C++ kann Luau-Coroutinen
+  `co_await`en, Luau kann awaitable C++-Arbeit aufrufen
+- Kein eingebauter Scheduler; der Host kontrolliert die Fortsetzung
+- Ein `State` und seine Handles sind thread-confined; getrennte States können
+  parallel auf verschiedenen Threads laufen
+
+### 0.8 – Performance
+
+- Gecachte Handles für heiße Pfade, sofern Benchmarks einen relevanten Nutzen
+  belegen
+
+## Festgelegte Leitplanken
+
+- CPU-Timeouts verwenden `ErrorKind::timeout`.
+- C++-Coroutine-Interop umfasst beide Aufrufrichtungen; ein Scheduler bleibt
+  Aufgabe des Hosts.
+- Ein `State` wird von genau einem Thread genutzt; Parallelität erfolgt über
+  getrennte States.
 
 ## Später
 
 - `std::string_view` und Buffer-Views auf Speicher des States (gültig nur
   bis zur Zerstörung des `ScriptResult`, fragil)
 - Exakte 64-Bit-Ganzzahlen über 2^53 (über `Buffer` oder einen eigenen Typ)
-- Metatable-Fallback für Usertypes oberhalb des Tag-Limits
-- Overloading (Auswahl überladener C++-Funktionen bei `setFunction` und
-  UserType-Member-Bindings)
 - Experimentelle Luau-Libraries `integer` und `class` (hängen an Fast-Flags)
-- Gecachte Handles für heiße Pfade
-- Typisierte Deklarationsdateien für Luau-Typchecking
-- `Container`, `object`
