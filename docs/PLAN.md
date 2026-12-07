@@ -4,8 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** 0.5 konkretisieren; Akzeptanzkriterien vor der Umsetzung
-festlegen. Tabellenzeilen 1–9 (0.1–0.4) sind abgeschlossen.
+**Nächster Schritt:** nächstes einzelnes 0.5-Feature auswählen; pro Feature ein
+Commit. Tabellenzeilen 1–9 (0.1–0.4) sind abgeschlossen.
 
 ## Zielsatz
 
@@ -250,7 +250,9 @@ Phasen werden vor deren Start konkretisiert.
   bleiben standardmäßig unlimitiert, Sandbox-States behalten ihr 2-GB-Default.
   Lunaris zählt Speicher auch bei Custom-Allocators und erzwingt das Limit.
   Abgelehnte Allokationen oder Exceptions im Callback enden als
-  `ErrorKind::memory`.
+  `ErrorKind::memory`. Exceptions beim Freigeben werden beim nächsten
+  Lunaris-Aufruf bei offenem State als `ErrorKind::memory` gemeldet; während
+  der Zerstörung sind sie nicht mehr meldbar.
 - **`setFunction`-Overloads:** Auswahl nach Argumentanzahl und exakten
   Luau-Typen, ohne implizite Konvertierungen; doppelte Signaturen werden
   abgelehnt.
@@ -277,7 +279,7 @@ Phasen werden vor deren Start konkretisiert.
 
 #### 0.5 fertig, wenn
 
-- [ ] Der Allocator-Callback und die Speicherlimits funktionieren für normale
+- [x] Der Allocator-Callback und die Speicherlimits funktionieren für normale
       und Sandbox-States; Default-, Custom- und Fehlerpfade sind getestet.
 - [ ] `setFunction`-Overloads und UserType-Methoden-Overloads haben jeweils
       eigene Tests und Examples.

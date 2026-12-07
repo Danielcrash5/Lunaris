@@ -149,6 +149,7 @@ void Coroutine::ensureOpen() const {
             .kind = ErrorKind::state,
             .message = "lunaris: the State of this Coroutine is closed"});
     }
+    m_stateContext->checkAllocatorFailure();
 }
 
 void Coroutine::release() noexcept {

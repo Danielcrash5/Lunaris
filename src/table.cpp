@@ -74,6 +74,7 @@ lua_State *requireOpenState(
             .kind = ErrorKind::state,
             .message = "lunaris: the State of this TableField is closed"});
     }
+    tableReference->stateContext()->checkAllocatorFailure();
     return state;
 }
 

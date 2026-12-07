@@ -3,6 +3,7 @@ include(GoogleTest)
 add_executable(LunarisTests
     state.test.cpp
     state_context.test.cpp
+    allocator.test.cpp
     libraries.test.cpp
     error.test.cpp
     size.test.cpp

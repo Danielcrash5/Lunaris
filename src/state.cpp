@@ -64,22 +64,28 @@ constexpr std::uint16_t allLibrariesMask =
 
 // Opens one library the same way luaL_openlibs does: the open function is
 // called with the name of the library as its argument.
-void openLibrary(lua_State *state, const LibraryEntry &entry) {
+void openLibrary(lua_State *state, const LibraryEntry &entry,
+                 bool reportMemoryError) {
     lua_pushcfunction(state, entry.open, nullptr);
     lua_pushstring(state, entry.name);
     if (lua_pcall(state, 1, 0, 0) != LUA_OK) {
         // Opening a library only fails when memory runs out.
         lua_pop(state, 1); // the error value
+        if (reportMemoryError) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::memory,
+                .message = "lunaris: not enough memory to open a library"});
+        }
         throw std::bad_alloc();
     }
 }
 
-void openByMask(lua_State *state, std::uint16_t mask) {
+void openByMask(lua_State *state, std::uint16_t mask, bool reportMemoryError) {
     const int top = lua_gettop(state);
     try {
         for (std::size_t i = 0; i < libraryTable.size(); ++i) {
             if ((mask & (1U << i)) != 0U) {
-                openLibrary(state, libraryTable[i]);
+                openLibrary(state, libraryTable[i], reportMemoryError);
             }
         }
     } catch (...) {
@@ -246,14 +252,53 @@ std::string readScriptFile(const std::filesystem::path &path,
     }
     return contents;
 }
+
+std::shared_ptr<detail::StateContext>
+makeStateContext(const StateOptions &options,
+                 std::chrono::milliseconds cpuTimeLimit = {},
+                 bool sandboxed = false) {
+    constexpr std::size_t defaultSandboxMemoryLimitBytes = 2'000'000'000;
+    if (options.allocator == nullptr && options.allocatorUserdata != nullptr) {
+        throw std::invalid_argument(
+            "lunaris: allocator userdata requires an allocator callback");
+    }
+
+    std::size_t memoryLimitBytes = 0;
+    if (options.memoryLimitBytes.has_value()) {
+        memoryLimitBytes = *options.memoryLimitBytes;
+        if (memoryLimitBytes == 0) {
+            throw std::invalid_argument(
+                "lunaris: memory limit must be greater than zero");
+        }
+    } else if (sandboxed) {
+        memoryLimitBytes = defaultSandboxMemoryLimitBytes;
+    }
+
+    if (sandboxed && cpuTimeLimit <= std::chrono::milliseconds::zero()) {
+        throw std::invalid_argument(
+            "lunaris: sandbox CPU time limit must be greater than zero");
+    }
+
+    if (options.allocator == nullptr && memoryLimitBytes == 0 &&
+        cpuTimeLimit == std::chrono::milliseconds::zero()) {
+        return std::make_shared<detail::StateContext>();
+    }
+
+    return std::make_shared<detail::StateContext>(
+        options.allocator, options.allocatorUserdata, memoryLimitBytes,
+        cpuTimeLimit);
+}
 } // namespace
 
 State::State() : m_context(std::make_shared<detail::StateContext>()) {
 }
 
+State::State(StateOptions options) : m_context(makeStateContext(options)) {
+}
+
 State::State(SandboxOptions options)
-    : m_context(std::make_shared<detail::StateContext>(
-          options.cpuTimeLimit, options.memoryLimitBytes)) {
+    : m_context(
+          makeStateContext(options.stateOptions, options.cpuTimeLimit, true)) {
     try {
         openLibraries(Library::base, Library::coroutine, Library::table,
                       Library::string, Library::math, Library::utf8,
@@ -313,6 +358,7 @@ std::shared_ptr<detail::StateContext> State::context() const noexcept {
 }
 
 void State::openLibrariesImpl(std::span<const Library> libraries) {
+    m_context->checkAllocatorFailure();
     if (m_context->isSandboxed()) {
         throw std::invalid_argument(
             "lunaris: libraries are fixed for a sandboxed State");
@@ -326,15 +372,20 @@ void State::openLibrariesImpl(std::span<const Library> libraries) {
         }
         mask = static_cast<std::uint16_t>(mask | (1U << index));
     }
-    openByMask(m_context->luaState(), mask);
+    const bool reportMemoryError =
+        m_context->m_allocator != nullptr || m_context->m_memoryLimitBytes != 0;
+    openByMask(m_context->luaState(), mask, reportMemoryError);
 }
 
 void State::openAllLibraries() {
+    m_context->checkAllocatorFailure();
     if (m_context->isSandboxed()) {
         throw std::invalid_argument(
             "lunaris: libraries are fixed for a sandboxed State");
     }
-    openByMask(m_context->luaState(), allLibrariesMask);
+    const bool reportMemoryError =
+        m_context->m_allocator != nullptr || m_context->m_memoryLimitBytes != 0;
+    openByMask(m_context->luaState(), allLibrariesMask, reportMemoryError);
 }
 
 Variable State::operator[](std::string_view name) {
@@ -348,6 +399,7 @@ void State::setFunctionImpl(std::string_view name,
         throw Error(ErrorDetails{.kind = ErrorKind::state,
                                  .message = "lunaris: the State is closed"});
     }
+    m_context->checkAllocatorFailure();
 
     if (lua_checkstack(state, 3) == 0) {
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
@@ -385,6 +437,7 @@ void State::setUserTypeMethodImpl(int tag, std::string_view name,
         throw Error(ErrorDetails{.kind = ErrorKind::state,
                                  .message = "lunaris: the State is closed"});
     }
+    m_context->checkAllocatorFailure();
     if (lua_checkstack(state, 5) == 0) {
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
                                  .message = "lunaris: not enough memory"});
@@ -420,6 +473,7 @@ void State::setUserTypePropertyImpl(int tag, std::string_view name,
         throw Error(ErrorDetails{.kind = ErrorKind::state,
                                  .message = "lunaris: the State is closed"});
     }
+    m_context->checkAllocatorFailure();
     if (lua_checkstack(state, 6) == 0) {
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
                                  .message = "lunaris: not enough memory"});
@@ -454,6 +508,7 @@ Coroutine State::createCoroutine(const Function &function) {
         throw Error(ErrorDetails{.kind = ErrorKind::state,
                                  .message = "lunaris: the State is closed"});
     }
+    m_context->checkAllocatorFailure();
     function.ensureOpen();
     if (function.m_stateContext != m_context) {
         throw Error(ErrorDetails{
@@ -498,6 +553,7 @@ ScriptResult State::script(std::string_view source,
         throw Error(ErrorDetails(ErrorKind::state, "State is closed",
                                  std::string(chunkName), std::nullopt, ""));
     }
+    m_context->checkAllocatorFailure();
 
     if (chunkName.find('\0') != std::string_view::npos) {
         throw std::invalid_argument("chunkName must not contain a null byte");
@@ -628,6 +684,7 @@ ScriptResult State::scriptFile(const std::filesystem::path &path,
         throw Error(ErrorDetails{.kind = ErrorKind::state,
                                  .message = "lunaris: the State is closed"});
     }
+    m_context->checkAllocatorFailure();
 
     if (bytecodeTrust != BytecodeTrust::untrusted &&
         bytecodeTrust != BytecodeTrust::trusted) {

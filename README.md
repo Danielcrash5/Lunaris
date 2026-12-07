@@ -60,6 +60,22 @@ default CPU and Luau-heap limits. The default `State()` remains unsandboxed.
 `lunaris::kb(n)`, `lunaris::mb(n)`, and `lunaris::gb(n)` convert binary
 sizes to bytes for values such as `memoryLimitBytes`.
 
+Normal states can use a Luau-compatible allocator callback and an optional heap
+limit. The callback's `userdata` is borrowed and must outlive the State:
+
+```cpp
+lunaris::StateOptions options{
+    .allocator = myAllocator,
+    .allocatorUserdata = &allocatorContext,
+    .memoryLimitBytes = lunaris::mb(64),
+};
+lunaris::State state(options);
+```
+
+The sandbox also accepts `StateOptions` through `SandboxOptions::stateOptions`;
+its 2 GB heap limit remains the default. The `allocator` example demonstrates
+the callback contract.
+
 ## Third-party code
 
 - Luau, MIT license, version in `thirdparty/luau/VERSION.md`

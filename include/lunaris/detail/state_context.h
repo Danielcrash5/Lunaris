@@ -29,9 +29,12 @@ class StateContext {
     /// @brief Creates a new Luau state.
     /// @throws std::bad_alloc if the state could not be created.
     StateContext();
-    /// @brief Creates a Luau state with a wall-time and heap limit.
-    StateContext(std::chrono::milliseconds cpuTimeLimit,
-                 std::size_t memoryLimitBytes);
+    /// @brief Creates a Luau state with allocation and optional time limits.
+    /// @throws Error with ErrorKind::memory if a configured allocator rejects
+    /// the initial state allocation.
+    StateContext(lua_Alloc allocator, void *allocatorUserdata,
+                 std::size_t memoryLimitBytes,
+                 std::chrono::milliseconds cpuTimeLimit);
 
     /// @brief Destroys the Luau state if it is still open.
     ~StateContext();
@@ -68,6 +71,9 @@ class StateContext {
 
     /// @brief Checks whether the active execution exceeded its deadline.
     [[nodiscard]] bool executionTimedOut() const noexcept;
+
+    /// @brief Reports a deferred exception from a custom allocator's free call.
+    void checkAllocatorFailure();
 
     /// @brief Registers a C++ type and assigns it a Luau userdata tag.
     /// @param type The C++ type information.
@@ -118,6 +124,9 @@ class StateContext {
     /// it when destroyed.
     std::size_t m_memoryLimitBytes = 0;
     std::size_t m_allocatedBytes = 0;
+    lua_Alloc m_allocator = nullptr;
+    void *m_allocatorUserdata = nullptr;
+    bool m_allocatorFailure = false;
     std::chrono::milliseconds m_cpuTimeLimit{};
     std::optional<std::chrono::steady_clock::time_point> m_deadline;
     bool m_timedOut = false;

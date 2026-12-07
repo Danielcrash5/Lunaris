@@ -114,21 +114,27 @@ StateContext::StateContext() {
     }
 }
 
-StateContext::StateContext(std::chrono::milliseconds cpuTimeLimit,
-                           std::size_t memoryLimitBytes)
-    : m_memoryLimitBytes(memoryLimitBytes), m_cpuTimeLimit(cpuTimeLimit) {
-    if (cpuTimeLimit <= std::chrono::milliseconds::zero() ||
-        memoryLimitBytes == 0) {
+StateContext::StateContext(lua_Alloc allocator, void *allocatorUserdata,
+                           std::size_t memoryLimitBytes,
+                           std::chrono::milliseconds cpuTimeLimit)
+    : m_memoryLimitBytes(memoryLimitBytes), m_allocator(allocator),
+      m_allocatorUserdata(allocatorUserdata), m_cpuTimeLimit(cpuTimeLimit) {
+    if (cpuTimeLimit < std::chrono::milliseconds::zero() ||
+        (cpuTimeLimit > std::chrono::milliseconds::zero() &&
+         memoryLimitBytes == 0)) {
+        throw std::invalid_argument("lunaris: invalid State limits");
+    }
+    if (allocator == nullptr && allocatorUserdata != nullptr) {
         throw std::invalid_argument(
-            "lunaris: sandbox limits must be greater than zero");
+            "lunaris: allocator userdata requires an allocator callback");
     }
 
     m_luaState.reset(lua_newstate(&StateContext::allocate, this));
     if (!m_luaState) {
         throw Error(ErrorDetails{
             .kind = ErrorKind::memory,
-            .message = "lunaris: memory limit is too small to create the "
-                       "sandbox State"});
+            .message = "lunaris: could not create the Luau State with the "
+                       "configured allocator"});
     }
 }
 
@@ -168,17 +174,39 @@ bool StateContext::executionTimedOut() const noexcept {
     return m_timedOut;
 }
 
-void *StateContext::allocate(void *userData, void *pointer,
-                            std::size_t oldSize,
-                            std::size_t newSize) noexcept {
+void StateContext::checkAllocatorFailure() {
+    if (!m_allocatorFailure) {
+        return;
+    }
+    m_allocatorFailure = false;
+    throw Error(ErrorDetails{
+        .kind = ErrorKind::memory,
+        .message = "lunaris: custom allocator threw while freeing memory"});
+}
+
+void *StateContext::allocate(void *userData, void *pointer, std::size_t oldSize,
+                             std::size_t newSize) noexcept {
     auto &context = *static_cast<StateContext *>(userData);
     if (newSize == 0) {
-        std::free(pointer);
-        if (context.m_memoryLimitBytes != 0 && pointer != nullptr) {
-            context.m_allocatedBytes =
-                oldSize <= context.m_allocatedBytes
-                    ? context.m_allocatedBytes - oldSize
-                    : 0;
+        bool released = true;
+        if (context.m_allocator == nullptr) {
+            std::free(pointer);
+        } else {
+            try {
+                if (context.m_allocator(context.m_allocatorUserdata, pointer,
+                                        oldSize, 0) != nullptr) {
+                    context.m_allocatorFailure = true;
+                    released = false;
+                }
+            } catch (...) {
+                context.m_allocatorFailure = true;
+                released = false;
+            }
+        }
+        if (released && context.m_memoryLimitBytes != 0 && pointer != nullptr) {
+            context.m_allocatedBytes = oldSize <= context.m_allocatedBytes
+                                           ? context.m_allocatedBytes - oldSize
+                                           : 0;
         }
         return nullptr;
     }
@@ -197,7 +225,15 @@ void *StateContext::allocate(void *userData, void *pointer,
         }
     }
 
-    void *result = std::realloc(pointer, newSize);
+    void *result = nullptr;
+    try {
+        result = context.m_allocator == nullptr
+                     ? std::realloc(pointer, newSize)
+                     : context.m_allocator(context.m_allocatorUserdata, pointer,
+                                           oldSize, newSize);
+    } catch (...) {
+        return nullptr;
+    }
     if (result != nullptr && context.m_memoryLimitBytes != 0) {
         context.m_allocatedBytes = retainedBytes + newSize;
     }
@@ -205,8 +241,7 @@ void *StateContext::allocate(void *userData, void *pointer,
 }
 
 void StateContext::interrupt(lua_State *state, int) {
-    auto *context =
-        static_cast<StateContext *>(lua_callbacks(state)->userdata);
+    auto *context = static_cast<StateContext *>(lua_callbacks(state)->userdata);
     if (context != nullptr && context->checkExecutionDeadline()) {
         luaL_error(state, "%s", "lunaris: CPU time limit exceeded");
     }
@@ -225,6 +260,7 @@ int StateContext::registerUserType(const std::type_info &type,
         throw Error(ErrorDetails{.kind = ErrorKind::state,
                                  .message = "lunaris: the State is closed"});
     }
+    checkAllocatorFailure();
     if (name.empty()) {
         throw std::invalid_argument("lunaris: UserType name cannot be empty");
     }

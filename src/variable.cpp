@@ -27,6 +27,7 @@ requireOpenState(const std::shared_ptr<detail::StateContext> &stateContext) {
             .kind = ErrorKind::state,
             .message = "lunaris: the State of this Variable is closed"});
     }
+    stateContext->checkAllocatorFailure();
     return state;
 }
 

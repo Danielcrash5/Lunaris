@@ -19,6 +19,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -57,10 +58,28 @@ enum class BytecodeTrust : std::uint8_t {
     trusted,   ///< Allow loading bytecode supplied by a trusted source.
 };
 
+/// @brief Configuration shared by normal and sandbox States.
+///
+/// The callback must obey the lua_Alloc contract. Exceptions from allocation
+/// requests are treated as allocation failures. An exception while freeing is
+/// reported as ErrorKind::memory by the next Lunaris operation while the State
+/// is open; exceptions during State destruction cannot be reported.
+struct StateOptions {
+    /// Luau-compatible allocator callback; nullptr selects the default
+    /// realloc/free allocator.
+    lua_Alloc allocator = nullptr;
+    /// Borrowed callback context; it must outlive the State.
+    void *allocatorUserdata = nullptr;
+    /// Maximum Luau heap size, including custom allocations; empty means no
+    /// limit. Sandbox States use their 2 GB default when this is empty.
+    std::optional<std::size_t> memoryLimitBytes{};
+};
+
 /// @brief Configuration for an isolated, resource-limited State.
 struct SandboxOptions {
     std::chrono::milliseconds cpuTimeLimit{30}; ///< Per-execution wall time.
-    std::size_t memoryLimitBytes{2'000'000'000}; ///< Total Luau heap limit.
+    StateOptions stateOptions{
+        .memoryLimitBytes = std::size_t{2'000'000'000}}; ///< State allocator.
 };
 
 /// Owns a Luau state and closes it when destroyed.
@@ -69,9 +88,19 @@ class State {
     /// @brief Creates a new Luau state. Throws std::bad_alloc if the state
     /// could not be created.
     State();
+    /// @brief Creates an unsandboxed State with custom allocation options.
+    /// @param options Allocator callback, borrowed userdata, and optional
+    /// Luau heap limit.
+    /// @throws std::invalid_argument if the memory limit is zero or userdata
+    /// is supplied without an allocator callback.
+    /// @throws Error with ErrorKind::memory if the State cannot be created
+    /// within its configured memory limit or the allocator fails.
+    explicit State(StateOptions options);
     /// @brief Creates a sandboxed State with the supplied resource limits.
-    /// @param options CPU and Luau heap limits. Defaults are 30 ms and 2 GB.
-    /// @throws std::invalid_argument if either limit is not positive.
+    /// @param options CPU limit and shared State allocator options. Defaults
+    /// are 30 ms and 2 GB.
+    /// @throws std::invalid_argument if the CPU or memory limit is not
+    /// positive, or userdata is supplied without an allocator callback.
     /// @throws Error with ErrorKind::memory if the state or its libraries
     /// cannot fit in the memory limit.
     explicit State(SandboxOptions options);
@@ -128,6 +157,8 @@ class State {
     /// @throws std::invalid_argument if an argument is not a valid Library
     /// value. Nothing is opened in that case.
     /// @throws std::invalid_argument if called on a sandboxed State.
+    /// @throws Error with ErrorKind::memory if a configured allocator or
+    /// memory limit prevents a library from opening.
     /// @throws std::bad_alloc if a library could not be opened because of
     /// missing memory. Libraries opened before stay open (basic guarantee).
     template <typename... Libs>
@@ -141,6 +172,8 @@ class State {
     ///
     /// The same rules as for openLibraries() apply.
     /// @throws std::invalid_argument if called on a sandboxed State.
+    /// @throws Error with ErrorKind::memory if a configured allocator or
+    /// memory limit prevents a library from opening.
     /// @throws std::bad_alloc if a library could not be opened because of
     /// missing memory. Libraries opened before stay open (basic guarantee).
     void openAllLibraries();

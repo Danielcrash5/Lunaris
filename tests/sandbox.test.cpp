@@ -16,7 +16,7 @@ using namespace std::chrono_literals;
 SandboxOptions sandboxOptions(std::chrono::milliseconds cpuTimeLimit = 100ms,
                               std::size_t memoryLimitBytes = 2'000'000'000) {
     return {.cpuTimeLimit = cpuTimeLimit,
-            .memoryLimitBytes = memoryLimitBytes};
+            .stateOptions = {.memoryLimitBytes = memoryLimitBytes}};
 }
 } // namespace
 

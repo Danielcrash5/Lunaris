@@ -25,6 +25,7 @@ requireOpenState(const std::shared_ptr<detail::StateContext> &stateContext) {
             .kind = ErrorKind::state,
             .message = "lunaris: the State of this ScriptResult is closed"});
     }
+    stateContext->checkAllocatorFailure();
     return state;
 }
 
@@ -81,6 +82,7 @@ Type ScriptResult::type(std::uint32_t index) const {
             .kind = ErrorKind::state,
             .message = "lunaris: the State of this ScriptResult is closed"});
     }
+    m_stateContext->checkAllocatorFailure();
     if (lua_checkstack(luaState, 1) == 0) {
         throw Error(ErrorDetails{.kind = ErrorKind::memory,
                                  .message = "lunaris: not enough memory"});

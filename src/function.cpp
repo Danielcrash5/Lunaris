@@ -96,6 +96,7 @@ void Function::ensureOpen() const {
             .kind = ErrorKind::state,
             .message = "lunaris: the State of this Function is closed"});
     }
+    m_stateContext->checkAllocatorFailure();
 }
 
 ScriptResult Function::callImpl(std::span<const Argument> arguments) const {
