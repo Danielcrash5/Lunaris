@@ -169,13 +169,41 @@ class CallbackReader {
                     "', got " + actualName});
         }
         auto *storage = static_cast<UserTypeStorage<T> *>(userdata);
-        if (!storage->value.has_value()) {
+        if (!storage->sharedValue && !storage->value.has_value()) {
             throw Error(ErrorDetails{
                 .kind = ErrorKind::type,
                 .message =
                     "lunaris: the UserType userdata is not initialized"});
         }
-        return *storage->value;
+        return storage->get();
+    }
+
+    template <typename T> [[nodiscard]] std::shared_ptr<T> getSharedUserType() const {
+        if (m_stateContext == nullptr) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::state,
+                .message = "lunaris: the State of this callback is closed"});
+        }
+        const int expectedTag = m_stateContext->userTypeTag(typeid(T));
+        if (expectedTag < 0) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: this UserType is not registered"});
+        }
+        void *userdata = lua_touserdatatagged(m_state, m_index, expectedTag);
+        if (userdata == nullptr) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: expected shared-owned UserType"});
+        }
+        auto *storage = static_cast<UserTypeStorage<T> *>(userdata);
+        if (!storage->sharedValue) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message =
+                    "lunaris: expected shared-owned UserType userdata"});
+        }
+        return storage->sharedValue;
     }
 
   private:
@@ -245,9 +273,26 @@ struct CallbackResultTraits<std::expected<Value, Error>> {
     static constexpr bool isExpected = true;
 };
 
+template <typename Value> struct SharedUserTypeTraits {
+    static constexpr bool value = false;
+};
+
+template <typename T> struct SharedUserTypeTraits<std::shared_ptr<T>> {
+    static constexpr bool value = true;
+    using type = T;
+};
+
 template <typename Value>
 concept CallbackUserType = std::is_class_v<Value> && !GettableValue<Value> &&
-                           std::same_as<Value, std::remove_cvref_t<Value>>;
+                           std::same_as<Value, std::remove_cvref_t<Value>> &&
+                           !SharedUserTypeTraits<Value>::value;
+
+template <typename Value>
+concept CallbackSharedUserType =
+    requires { typename SharedUserTypeTraits<
+                   std::remove_cvref_t<Value>>::type; } &&
+    CallbackUserType<typename SharedUserTypeTraits<
+        std::remove_cvref_t<Value>>::type>;
 
 template <typename Argument>
 concept CallbackUserTypeArgument =
@@ -255,17 +300,25 @@ concept CallbackUserTypeArgument =
     !std::is_volatile_v<std::remove_reference_t<Argument>> &&
     CallbackUserType<std::remove_cvref_t<Argument>>;
 
+template <typename Argument>
+concept CallbackSharedUserTypeArgument =
+    CallbackSharedUserType<Argument> &&
+    (!std::is_lvalue_reference_v<Argument> ||
+     std::is_const_v<std::remove_reference_t<Argument>>);
+
 template <typename Value>
 concept CallbackReturnValue =
     (SettableValue<Value> && std::same_as<Value, std::remove_cvref_t<Value>>) ||
-    (CallbackUserType<Value> && std::is_move_constructible_v<Value>);
+    (CallbackUserType<Value> && std::is_move_constructible_v<Value>) ||
+    (CallbackSharedUserType<Value> && std::is_move_constructible_v<Value>);
 
 template <typename Value>
 concept CallbackArgumentValue =
     (GettableValue<Value> && !std::same_as<Value, Function> &&
      !std::same_as<Value, Table> &&
      std::same_as<Value, std::remove_cvref_t<Value>>) ||
-    CallbackUserTypeArgument<Value>;
+    CallbackUserTypeArgument<Value> ||
+    CallbackSharedUserTypeArgument<Value>;
 
 template <typename Return, typename Arguments>
 struct CallbackSignatureSupported : std::false_type {};
@@ -469,6 +522,12 @@ template <typename Value> void validateCallbackReturn(const Value &value) {
                 .message = "lunaris: the integer is outside the range of "
                            "a Luau number"});
         }
+    } else if constexpr (CallbackSharedUserType<T>) {
+        if (!value) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: callback returned an empty shared_ptr"});
+        }
     }
 }
 
@@ -492,6 +551,19 @@ int pushCallbackReturn(lua_State *state, Value &&value,
         if (value.size() > 0) {
             std::memcpy(destination, value.data(), value.size());
         }
+    } else if constexpr (CallbackSharedUserType<T>) {
+        using UserType = typename SharedUserTypeTraits<T>::type;
+        const int tag = stateContext.userTypeTag(typeid(UserType));
+        if (tag < 0) {
+            throw Error(ErrorDetails{
+                .kind = ErrorKind::type,
+                .message = "lunaris: this UserType is not registered"});
+        }
+        void *userdata = lua_newuserdatataggedwithmetatable(
+            state, sizeof(UserTypeStorage<UserType>), tag);
+        auto *storage =
+            std::construct_at(static_cast<UserTypeStorage<UserType> *>(userdata));
+        storage->sharedValue = std::forward<Value>(value);
     } else if constexpr (CallbackUserType<T>) {
         const int tag = stateContext.userTypeTag(typeid(T));
         if (tag < 0) {
@@ -540,6 +612,9 @@ template <typename Callable> class CallbackModel final : public Callback {
             std::make_index_sequence<std::tuple_size_v<Arguments>>{});
         if constexpr (CallbackUserType<Value>) {
             requireRegisteredUserType<Value>();
+        } else if constexpr (CallbackSharedUserType<Value>) {
+            requireRegisteredUserType<
+                typename SharedUserTypeTraits<Value>::type>();
         }
     }
 
@@ -633,6 +708,9 @@ template <typename Callable> class CallbackModel final : public Callback {
             return {CallbackParameterKind::buffer};
         } else if constexpr (CallbackUserType<T>) {
             return {CallbackParameterKind::userType, &typeid(T)};
+        } else if constexpr (CallbackSharedUserType<T>) {
+            using UserType = typename SharedUserTypeTraits<T>::type;
+            return {CallbackParameterKind::userType, &typeid(UserType)};
         } else {
             return {CallbackParameterKind::number};
         }
@@ -666,6 +744,10 @@ template <typename Callable> class CallbackModel final : public Callback {
     template <typename Argument> void validateUserType() const {
         if constexpr (CallbackUserTypeArgument<Argument>) {
             requireRegisteredUserType<std::remove_cvref_t<Argument>>();
+        } else if constexpr (CallbackSharedUserTypeArgument<Argument>) {
+            requireRegisteredUserType<
+                typename SharedUserTypeTraits<
+                    std::remove_cvref_t<Argument>>::type>();
         }
     }
 
@@ -689,6 +771,10 @@ template <typename Callable> class CallbackModel final : public Callback {
     static decltype(auto) readCallbackArgument(const CallbackReader &reader) {
         if constexpr (GettableValue<Argument>) {
             return readValue<Argument>(reader);
+        } else if constexpr (CallbackSharedUserTypeArgument<Argument>) {
+            using UserType = typename SharedUserTypeTraits<
+                std::remove_cvref_t<Argument>>::type;
+            return reader.template getSharedUserType<UserType>();
         } else {
             return reader.template getUserType<std::remove_cvref_t<Argument>>();
         }

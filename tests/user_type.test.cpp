@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -133,6 +134,51 @@ TEST(UserTypeTest, CallbacksBorrowAndReturnOwnedUserdata) {
 
     (void)lua_gc(state.luaState(), LUA_GCCOLLECT, 0);
     EXPECT_EQ(destructions, 1);
+}
+
+TEST(UserTypeTest, SharedOwnershipOutlivesCollectedLuauUserdata) {
+    int destructions = 0;
+    State state;
+    state.registerUserType<Counter>("Counter");
+    std::shared_ptr<Counter> source =
+        std::make_shared<Counter>(41, &destructions);
+    std::shared_ptr<Counter> retained;
+    state.setFunction("make", [&source] {
+        return std::exchange(source, std::shared_ptr<Counter>{});
+    });
+    state.setFunction("retain", [&retained](std::shared_ptr<Counter> value) {
+        retained = std::move(value);
+    });
+    state.setFunction("read", [](const Counter &value) { return value.value; });
+    state.setFunction("readShared", [](const std::shared_ptr<Counter> &value) {
+        return value->value;
+    });
+
+    const auto result = state.script("local item = make()\n"
+                                     "local value = read(item) + readShared(item)\n"
+                                     "retain(item)\n"
+                                     "item = nil\n"
+                                     "return value");
+    ASSERT_EQ(result.get<int>(0), 82);
+    (void)lua_gc(state.luaState(), LUA_GCCOLLECT, 0);
+    ASSERT_NE(retained, nullptr);
+    EXPECT_EQ(retained->value, 41);
+    EXPECT_EQ(destructions, 0);
+    retained.reset();
+    EXPECT_EQ(destructions, 1);
+}
+
+TEST(UserTypeTest, RejectsEmptySharedPointerReturn) {
+    State state;
+    state.registerUserType<FirstType>("FirstType");
+    state.setFunction("make", [] { return std::shared_ptr<FirstType>{}; });
+
+    const auto result = state.safeScript("make()", "empty_shared_ptr");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().kind(), ErrorKind::runtime);
+    EXPECT_EQ(result.error().what(),
+              std::string("lunaris: callback returned an empty shared_ptr"));
 }
 
 TEST(UserTypeTest, RequiresRegistrationBeforeBindingCallback) {

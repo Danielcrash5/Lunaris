@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 
 namespace {
@@ -57,7 +58,9 @@ int main() {
             .property("y", &Point::y)
             .property("radius", &Point::radius, &Point::setRadius)
             .property("distance", &Point::distanceFromOrigin);
-        state.setFunction("makePoint", [] { return Point{0, 0}; });
+        state.setFunction("makePoint", [] {
+            return std::make_shared<Point>(Point{0, 0});
+        });
 
         //! [roundtrip usertype]
         const auto result = state.script("local point = makePoint()\n"

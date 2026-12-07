@@ -14,6 +14,11 @@ inline constexpr int userTypePropertySetterIndex = 2;
 
 template <typename T> struct UserTypeStorage {
     std::optional<T> value;
+    std::shared_ptr<T> sharedValue;
+
+    [[nodiscard]] T &get() {
+        return sharedValue ? *sharedValue : *value;
+    }
 };
 
 template <typename T>

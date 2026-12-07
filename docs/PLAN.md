@@ -284,7 +284,7 @@ Phasen werden vor deren Start konkretisiert.
 - [x] `setFunction`-Overloads und UserType-Methoden-Overloads haben jeweils
       eigene Tests und Examples.
 - [x] Custom-Properties haben Tests und Examples.
-- [ ] `std::shared_ptr<T>`-Ownership hat Tests und Examples.
+- [x] `std::shared_ptr<T>`-Ownership hat Tests und Examples.
 - [ ] UserType-Konstruktoren sind als `Object.new(...)` aus Luau aufrufbar;
       Overload-Auswahl und erzeugte Userdata sind getestet und dokumentiert.
 - [ ] Enum-, `std::optional`- und `std::variant`-Bindings haben jeweils

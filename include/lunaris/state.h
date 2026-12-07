@@ -268,9 +268,11 @@ class State {
 
     /// @brief Registers a C++ callable as a global Luau function.
     ///
-    /// The callable takes zero or more supported values by value, or
-    /// registered UserTypes by `T&` or `const T&`. It returns `void`, one
-    /// supported value, a registered UserType by value, or
+    /// The callable takes zero or more supported values by value, registered
+    /// UserTypes by `T&` or `const T&`, or `std::shared_ptr<T>` by value or
+    /// const reference; the latter accepts only userdata created from a shared
+    /// pointer. It returns `void`, one supported value, a registered UserType
+    /// by value or `std::shared_ptr<T>`, or
     /// `std::expected<Value, Error>`. Returning `void` or
     /// `std::expected<void, Error>` produces no Luau results. Supported
     /// non-UserType values follow GettableValue and SettableValue. UserType
@@ -322,9 +324,11 @@ class State {
 
     /// @brief Registers a C++ type for use in Luau callbacks.
     ///
-    /// Userdata owns a value of T and destroys it when Luau collects the
-    /// userdata. The name is used in type errors. A type is registered once
-    /// per State; registering it again with the same name has no effect.
+    /// Userdata owns a value of T or retains a `std::shared_ptr<T>` returned by
+    /// a callback. Value-owned objects are destroyed when Luau collects the
+    /// userdata; shared-owned objects stay alive while any C++ shared pointer
+    /// retains them. The name is used in type errors. A type is registered
+    /// once per State; registering it again with the same name has no effect.
     ///
     /// @tparam T A concrete, movable C++ class with a non-throwing destructor.
     /// @param name A non-empty diagnostic name for the type.
