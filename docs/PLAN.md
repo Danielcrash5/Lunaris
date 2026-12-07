@@ -4,9 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** 0.4 für den Release vorbereiten (Version und Tag).
-Tabellenzeilen 1–9 (0.1–0.4) sind implementiert; 0.4 bleibt bis zum Release
-offen.
+**Nächster Schritt:** 0.5 konkretisieren; Akzeptanzkriterien vor der Umsetzung
+festlegen. Tabellenzeilen 1–9 (0.1–0.4) sind abgeschlossen.
 
 ## Zielsatz
 
@@ -233,11 +232,11 @@ Zeile 9 ist 0.4. Zeile 10 ist für 0.6 vorgesehen.
 - [x] Tests belegen Isolation, Schutz und beide Limits; globaler Modus bleibt
       unverändert
 - [x] Beispiel, Tests und Doxygen-Kommentare
-- [ ] `project(Lunaris VERSION 0.4.0)` und Git-Tag `v0.4.0`
+- [x] `project(Lunaris VERSION 0.4.0)` und Git-Tag `v0.4.0`
 
 ## Roadmap nach 0.4 (vorläufig)
 
-Nur 0.4 ist aktuell offen. Versionsgrenzen und Akzeptanzkriterien der späteren
+0.4 ist abgeschlossen. Versionsgrenzen und Akzeptanzkriterien der späteren
 Phasen werden vor deren Start konkretisiert.
 
 ### 0.5 – C++-Bindings und UserTypes

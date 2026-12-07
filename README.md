@@ -2,11 +2,11 @@
 
 A C++23 library for embedding [Luau](https://github.com/luau-lang/luau), with an
 API in the spirit of [sol3](https://github.com/ThePhD/sol2). Lunaris reports
-errors with exceptions and is meant to gain sandboxing features later.
+errors with exceptions and optionally supports sandboxed script execution.
 
-> **Status: 0.3.0.** The API is still pre-release and may change. Usertype
-> registration and member bindings are available. See [docs/PLAN.md](docs/PLAN.md)
-> for the remaining roadmap.
+> **Status: 0.4.0.** The API is still under development and may change.
+> Sandboxing, resource limits, script-file support, and Usertype bindings are
+> available. See [docs/PLAN.md](docs/PLAN.md) for the remaining roadmap.
 
 ## Requirements
 
