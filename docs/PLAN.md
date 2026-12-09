@@ -128,6 +128,13 @@ Speicher, geschützte Globals).
   arbeiten mit dem Userdata-Objekt; gebundene Member-Variablen sind in Luau als
   les- und schreibbare Properties verfügbar. Methoden und Properties werden
   über den Builder gebunden, den `registerUserType<T>()` zurückgibt.
+- `Object` (0.7) ist ein typloser Handle auf einen beliebigen Luau-Wert, an
+  `sol::object` angelehnt. Er ist eine Registry-Referenz und verallgemeinert
+  `Table` und `Function`, ist aber keine zweite Wertrepräsentation neben
+  `GettableValue`. Es gelten die Handle-Regeln von `Table` und `Function`:
+  Zugriff nach dem Ende des States wirft eine `Error`, der Destruktor bleibt
+  still. `Object` ersetzt `std::variant` (0.5) nicht; dessen Alternativen stehen
+  zur Compile-Zeit fest, bei `Object` erst zur Laufzeit.
 - Lizenz MIT. Doku: Doxygen für die API, `docs/` für Handbuch und Plan.
 
 ## Tabelle: Sol3 → Lunaris → Luau-Abweichung
@@ -146,8 +153,8 @@ Namen sind vorläufig.
 | 8 | Usertypes (0.3) | | Userdata-Tags mit Destruktor, Zuordnung pro State, Member-Funktionen und Properties, `Error` beim Erreichen von `LUA_UTAG_LIMIT` |
 | 9 | Environments, Sandbox (0.4) | | `luaL_sandbox`, `luaL_sandboxthread`, Interrupt-Callback, Allocator mit Limit |
 | 10 | `overload`, `property`, `constructors` (0.5) | Overloads für `setFunction` und UserType-Methoden, Custom-Properties, `Object.new(...)`, `shared_ptr`-Ownership, Enums, `std::optional`, `std::variant`, Allocator-Callback | exakte Auswahl nach Argumentanzahl und Luau-Typen ohne Konvertierung; generischer Tag-Fallback über dem Taglimit |
-| 11 | `object`, Container (0.7) | `Container`, `object` | Kopie statt View; `object` ist ein dynamischer Wert ohne implizite Konvertierung |
-| 12 | – (0.8) | Typdeklarationen | Luau-Typen für gebundene Funktionen, UserTypes, Container und `object` |
+| 11 | `sol::object`, Container (0.7) | `Object`, `Container` | `Object` ist ein typloser Registry-Handle (an `sol::object` angelehnt); Container werden kopiert statt als View übergeben |
+| 12 | – (0.8) | Typdeklarationen | Luau-Typen für gebundene Funktionen, UserTypes, Container und `Object` |
 
 Reihenfolge: Zeilen 1–6 sind 0.1, Zeile 7 ist 0.2, Zeile 8 ist 0.3, Zeile 9
 ist 0.4 und Zeile 10 ist 0.5. Zeile 11 ist für 0.7 vorgesehen, Zeile 12 für
@@ -312,13 +319,13 @@ werden vor deren Start konkretisiert.
 Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 0.8 Performance, 0.9 bis 0.11 Rest) gilt:
 
-- **Messbasis vor `object` und Container (0.6).** Beide ändern die heißen
+- **Messbasis vor `Object` und Container (0.6).** Beide ändern die heißen
   Pfade (Wertrepräsentation, Handle-Erzeugung). Ohne Zahlen von vorher ist eine
   Regression nicht belegbar. Optimiert wird erst in 0.11, weil bis dahin die
   API-Oberfläche steht.
-- **Container/`object` (0.7) und Typdeklarationen (0.8) getrennt.** Es sind
+- **Container/`Object` (0.7) und Typdeklarationen (0.8) getrennt.** Es sind
   zwei unabhängige Features (Regel 1). Typdeklarationen kommen danach, damit sie
-  Container und `object` von Anfang an abdecken und nicht nachgezogen werden.
+  Container und `Object` von Anfang an abdecken und nicht nachgezogen werden.
 - **Erweiterte Wertrepräsentation (0.9) vor Interop und Performance.** Views
   und ein Lebensdauervertrag müssen stehen, bevor Werte über Suspensionspunkte
   (`co_await`) wandern; ein `std::string_view` über einen Suspensionspunkt ist
@@ -357,33 +364,43 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
       Optimierung.
 - [ ] `project(Lunaris VERSION 0.6.0)` und Git-Tag `v0.6.0`
 
-### 0.7 – Container und `object`
+### 0.7 – Container und `Object`
 
 - **Container:** C++-Container werden als Kopie von und nach Luau-Tabellen
   übertragen, nicht als View. Die unterstützten Container werden vor dem ersten
   Code festgelegt. Vorschlag: `std::vector`, `std::array` sowie `std::map` und
   `std::unordered_map` mit String- oder Zahlenschlüsseln.
-- **`object`:** dynamischer Luau-Wert, dessen Typ erst zur Laufzeit feststeht
-  (Abgrenzung zu `std::variant` aus 0.5, dessen Alternativen zur
-  Compile-Zeit feststehen). Vor dem ersten Code muss entschieden sein, ob
-  `object` ein Variant über die vorhandenen Typen (`bool`, `double`,
-  `std::string`, `Buffer`, `Function`, `Table`) ist oder ein eigener Handle-Typ
-  mit Registry-Referenz. Leitlinie: keine zweite Wertrepräsentation neben
-  `GettableValue`; die Handle-Regeln (Zugriff nach dem Ende des States wirft eine
-  `Error`, der Destruktor bleibt still) gelten unverändert.
+- **`Object`:** typloser Handle auf einen beliebigen Luau-Wert
+  (Registry-Referenz), angelehnt an `sol::object` und entschieden (siehe
+  Entscheidungen). Er verallgemeinert `Table` und `Function` und ist der Handle
+  für Werte, deren Typ erst zur Laufzeit feststeht. Es gelten die Handle-Regeln: Zugriff nach
+  dem Ende des States wirft eine `Error`, der Destruktor bleibt still.
+- **Offene Detailfragen zu `Object`,** vor dem ersten Code unter
+  Entscheidungen festzulegen (Vorschläge in Klammern):
+  - `nil`: gültiger Handle mit Typ `nil`, oder ungültiger Zustand? (gültig,
+    sonst wird `Object` für `nil` zur Sonderbehandlung.)
+  - Kopierbarkeit: Kopie legt eine neue Registry-Referenz auf denselben Wert an.
+  - Vergleich: Rohgleichheit ohne `__eq`.
+  - Als Callback-Parameter und Rückgabewert erlaubt? (ja, das ist der
+    Hauptnutzen gegenüber `std::variant`.)
+  - Userdata lesen: `T&` nur für die Dauer eines Zugriffs wie bei Callbacks,
+    keine Kopie.
+  - Lesen mit `get<T>`: erst den Luau-Typ prüfen, dann lesen; `get<Table>` und
+    `get<Function>` liefern den passenden Handle.
 - **Typregeln:** wie bei `get<T>`, keine impliziten Konvertierungen; ein
   falscher Typ ergibt `ErrorKind::type`, ein Wert außerhalb des Bereichs
   `ErrorKind::range`.
 
 #### 0.7 fertig, wenn
 
-- [ ] Unterstützte Container und die `object`-Semantik (inklusive Abgrenzung zu
-      `std::variant` und zu den Handle-Typen) sind unter Entscheidungen
-      festgelegt, bevor Code entsteht.
+- [ ] Unterstützte Container und die offenen Detailfragen zu `Object` (`nil`,
+      Kopierbarkeit, Vergleich, Parameter/Rückgabe, Userdata, `get<T>`) sind
+      unter Entscheidungen festgelegt, bevor Code entsteht.
 - [ ] Container sind implementiert und mit Tests für Lesen, Schreiben,
       Iteration und Typfehler abgedeckt (eigener Commit).
-- [ ] `object` ist implementiert und mit Tests für Lesen, Schreiben, Iteration
-      und Typfehler abgedeckt (eigener Commit).
+- [ ] `Object` ist implementiert und mit Tests für `type()`, Lesen und
+      Schreiben, Weitergabe als Parameter und Rückgabewert, Typfehler und
+      Zugriff nach dem Ende des States abgedeckt (eigener Commit).
 - [ ] Die Benchmarks aus 0.6 laufen weiter; Regressionen über der
       Relevanzschwelle sind behoben oder begründet dokumentiert.
 - [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
@@ -392,7 +409,7 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 ### 0.8 – Typdeklarationen
 
 - **Typisierte Luau-Deklarationen:** gebundene C++-Funktionen, UserTypes,
-  Container und `object` erhalten passende Luau-Typdeklarationen. Format und
+  Container und `Object` erhalten passende Luau-Typdeklarationen. Format und
   Prüfwerkzeug werden zu Beginn der Phase festgelegt.
 
 #### 0.8 fertig, wenn
@@ -400,7 +417,7 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 - [ ] Das Deklarationsformat ist festgelegt und dokumentiert, einschließlich
       der Abbildung von Overloads, `std::optional` und `std::variant`.
 - [ ] Deklarationen bilden Funktionen, UserTypes (Methoden, Properties,
-      Konstruktoren, Enums), Container und `object` ab.
+      Konstruktoren, Enums), Container und `Object` ab.
 - [ ] An einem Example ist geprüft, dass ein Typfehler im Script vom
       Prüfwerkzeug erkannt wird.
 - [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
