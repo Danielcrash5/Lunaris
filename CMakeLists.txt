@@ -13,11 +13,12 @@ endif()
 # Source-Archive ohne GoogleTest bauen die Tests standardmäßig ebenfalls nicht.
 set(_lunaris_build_tests_default OFF)
 if(PROJECT_IS_TOP_LEVEL AND
-   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/googletest/CMakeLists.txt")
+    EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/googletest/CMakeLists.txt")
     set(_lunaris_build_tests_default ON)
 endif()
 option(LUNARIS_BUILD_TESTS "Unit-Tests bauen" ${_lunaris_build_tests_default})
 option(LUNARIS_BUILD_EXAMPLES "Examples bauen" ${PROJECT_IS_TOP_LEVEL})
+option(LUNARIS_BENCHMARK "Benchmarks bauen" ${PROJECT_IS_TOP_LEVEL})
 unset(_lunaris_build_tests_default)
 
 # --- Luau ---------------------------------------------------------------------
@@ -57,14 +58,14 @@ add_library(Lunaris::Lunaris ALIAS Lunaris)
 
 target_include_directories(Lunaris
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 
 # PUBLIC, weil die Lunaris-Header die Luau-Header einbinden.
 target_link_libraries(Lunaris
     PUBLIC
-        Luau.VM
-        Luau.Compiler
+    Luau.VM
+    Luau.Compiler
 )
 
 # Der Standard wird an Nutzer weitergegeben, die Extensions nicht.
@@ -94,4 +95,9 @@ endif()
 
 if(LUNARIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+if(LUNARIS_BENCHMARK)
+    add_subdirectory("thirdparty/benchmark")
+    add_subdirectory(benchmarks)
 endif()

@@ -4,5 +4,6 @@
 *.user
 *.suo
 /build-sanitize/
+/build-bench/
 /build-docs/
 /.vscode/
