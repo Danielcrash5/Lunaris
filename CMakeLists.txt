@@ -13,12 +13,13 @@ endif()
 # Source-Archive ohne GoogleTest bauen die Tests standardmäßig ebenfalls nicht.
 set(_lunaris_build_tests_default OFF)
 if(PROJECT_IS_TOP_LEVEL AND
-    EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/googletest/CMakeLists.txt")
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/googletest/CMakeLists.txt")
     set(_lunaris_build_tests_default ON)
 endif()
 option(LUNARIS_BUILD_TESTS "Unit-Tests bauen" ${_lunaris_build_tests_default})
 option(LUNARIS_BUILD_EXAMPLES "Examples bauen" ${PROJECT_IS_TOP_LEVEL})
-option(LUNARIS_BENCHMARK "Benchmarks bauen" ${PROJECT_IS_TOP_LEVEL})
+# Benchmarks sind nur in einem Release-Build aussagekraeftig und standardmaessig aus.
+option(LUNARIS_BUILD_BENCHMARKS "Benchmarks bauen" OFF)
 unset(_lunaris_build_tests_default)
 
 # --- Luau ---------------------------------------------------------------------
@@ -58,14 +59,14 @@ add_library(Lunaris::Lunaris ALIAS Lunaris)
 
 target_include_directories(Lunaris
     PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 
 # PUBLIC, weil die Lunaris-Header die Luau-Header einbinden.
 target_link_libraries(Lunaris
     PUBLIC
-    Luau.VM
-    Luau.Compiler
+        Luau.VM
+        Luau.Compiler
 )
 
 # Der Standard wird an Nutzer weitergegeben, die Extensions nicht.
@@ -97,7 +98,22 @@ if(LUNARIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
-if(LUNARIS_BENCHMARK)
-    add_subdirectory("thirdparty/benchmark")
+if(LUNARIS_BUILD_BENCHMARKS)
+    if(NOT CMAKE_CONFIGURATION_TYPES AND
+       (CMAKE_BUILD_TYPE STREQUAL "" OR CMAKE_BUILD_TYPE STREQUAL "Debug"))
+        message(WARNING "Benchmarks ohne Release-Build messen Debug-Code "
+                        "(Preset: bench).")
+    endif()
+
+    # Google Benchmark wird nur als Bibliothek gebraucht: keine eigenen Tests
+    # (sonst landen sie in ctest und kollidieren mit unserem GoogleTest), kein
+    # Install und kein -Werror auf fremdem Code.
+    if(NOT TARGET benchmark::benchmark)
+        set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+        set(BENCHMARK_ENABLE_GTEST_TESTS OFF CACHE BOOL "" FORCE)
+        set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+        set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+        add_subdirectory(thirdparty/benchmark EXCLUDE_FROM_ALL)
+    endif()
     add_subdirectory(benchmarks)
 endif()
