@@ -304,7 +304,8 @@ ist 0.4 und Zeile 10 ist 0.5. Zeile 11 ist für 0.7 vorgesehen, Zeile 12 für
 ## Roadmap nach 0.5 (vorläufig)
 
 0.5 ist abgeschlossen. Versionsgrenzen und Akzeptanzkriterien der Phasen ab 0.9
-werden vor deren Start konkretisiert.
+werden vor deren Start konkretisiert. 1.0 folgt auf 0.9; die rein additiven
+Phasen danach erscheinen als 1.1 bis 1.4 (früher 0.10 bis 0.13).
 
 ### Leitplanken
 
@@ -321,7 +322,7 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 
 - **Messbasis vor `Object` und Container (0.6).** Beide ändern die heißen
   Pfade (Wertrepräsentation, Handle-Erzeugung). Ohne Zahlen von vorher ist eine
-  Regression nicht belegbar. Optimiert wird erst in 0.11, weil bis dahin die
+  Regression nicht belegbar. Optimiert wird erst in 1.2, weil bis dahin die
   API-Oberfläche steht.
 - **Container/`Object` (0.7) und Typdeklarationen (0.8) getrennt.** Es sind
   zwei unabhängige Features (Regel 1). Typdeklarationen kommen danach, damit sie
@@ -331,9 +332,9 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
   (`co_await`) wandern; ein `std::string_view` über einen Suspensionspunkt ist
   sonst ein vorprogrammierter Dangling-Fehler. Views sind außerdem ein
   Performance-Hebel, der vor den Caches entschieden sein soll.
-- **Interop (0.10) nur mit konkretem Anwendungsfall.** Ohne Nutzer sind
+- **Interop (1.1) nur mit konkretem Anwendungsfall.** Ohne Nutzer sind
   Akzeptanzkriterien für `co_await` in beide Richtungen nicht prüfbar.
-- **Performance-Optimierung (0.11) zuletzt unter den API-Phasen,** gegen die
+- **Performance-Optimierung (1.2) zuletzt unter den API-Phasen,** gegen die
   Ausgangsbasis aus 0.6.
 
 ### 0.6 – Messbasis
@@ -427,11 +428,32 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 
 - `std::string_view` und Buffer-Views auf Speicher des States (gültig nur bis
   zur Zerstörung des `ScriptResult`). Die Lebensdauer muss Teil des
-  API-Vertrags sein, auch über Suspensionspunkte, weil 0.10 darauf aufbaut.
+  API-Vertrags sein, auch über Suspensionspunkte, weil 1.1 darauf aufbaut.
 - Exakte 64-Bit-Ganzzahlen über 2^53; die Repräsentation (etwa `Buffer` oder
   ein eigener Typ) wird vor der API festgelegt.
 
-### 0.10 – C++-Integration und Nebenläufigkeit
+### 1.0 – Stabilisierung
+
+Ab 1.0 gilt Semantic Versioning: Brüche der öffentlichen API nur mit neuer
+Hauptversion. Deshalb liegt vor 1.0 alles, was die Wertrepräsentation und die
+Verträge der API bestimmt (0.7 bis 0.9). Rein additive Phasen kommen danach.
+
+#### 1.0 fertig, wenn
+
+- [ ] Alle öffentlichen Header sind durchgesehen (Namen, Signaturen,
+      Ausnahmen, Lebensdauern); alle als vorläufig markierten Namen sind
+      entschieden.
+- [ ] Jede öffentliche Funktion hat einen Doxygen-Kommentar mit
+      Fehlerverhalten; das Handbuch in `docs/` deckt Einbindung, Bindings,
+      Sandbox und Fehler ab.
+- [ ] Die Support-Matrix (Compiler, Plattformen, Luau-Version) ist dokumentiert
+      und in der CI abgedeckt.
+- [ ] Das Kompatibilitätsversprechen ab 1.0 ist dokumentiert; `CHANGELOG.md`
+      existiert.
+- [ ] Alle Examples bauen, alle Tests und Sanitizer-Jobs laufen in der CI.
+- [ ] `project(Lunaris VERSION 1.0.0)` und Git-Tag `v1.0.0`
+
+### 1.1 – C++-Integration und Nebenläufigkeit
 
 Voraussetzung: Ein konkreter Anwendungsfall ist als Example beschrieben,
 bevor die Akzeptanzkriterien geprüft werden. Fehlt er, wandert die Phase in
@@ -444,7 +466,7 @@ die Später-Liste.
 - **Threading-Vertrag:** ein `State` und seine Handles sind thread-confined;
   getrennte States können parallel auf verschiedenen Threads laufen.
 
-#### 0.10 fertig, wenn
+#### 1.1 fertig, wenn
 
 - [ ] Beide Coroutine-Aufrufrichtungen sind implementiert und mit Tests für
       Fortsetzung und Fehlerpfade abgedeckt.
@@ -453,15 +475,15 @@ die Später-Liste.
 - [ ] Thread-Confinement ist dokumentiert und getestet; getrennte States
       funktionieren parallel auf verschiedenen Threads.
 - [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
-- [ ] `project(Lunaris VERSION 0.10.0)` und Git-Tag `v0.10.0`
+- [ ] `project(Lunaris VERSION 1.1.0)` und Git-Tag `v1.1.0`
 
-### 0.11 – Performance-Optimierung
+### 1.2 – Performance-Optimierung
 
 - Optimiert wird gegen die Ausgangsbasis und die Relevanzschwelle aus 0.6.
 - Gecachte Handles werden nur eingeführt, wenn Messungen einen Gewinn über
   der Schwelle belegen.
 
-#### 0.11 fertig, wenn
+#### 1.2 fertig, wenn
 
 - [ ] Jede Optimierung ist einzeln gegen die Ausgangsbasis gemessen und
       erreicht die Relevanzschwelle.
@@ -469,14 +491,14 @@ die Später-Liste.
       Lebensdauer sind durch Tests abgesichert.
 - [ ] Ergebnisse, aktualisierte Basis und verbleibende Performance-Grenzen sind
       dokumentiert.
-- [ ] `project(Lunaris VERSION 0.11.0)` und Git-Tag `v0.11.0`
+- [ ] `project(Lunaris VERSION 1.2.0)` und Git-Tag `v1.2.0`
 
-### 0.12 – Experimentelle Luau-Libraries
+### 1.3 – Experimentelle Luau-Libraries
 
 - Luau-Libraries `integer` und `class` integrieren, sofern die benötigten
   Fast-Flags und Luau-APIs verfügbar sind.
 
-### 0.13 – Custom Source Reader
+### 1.4 – Custom Source Reader
 
 - Custom Source Reader für eingebettete oder virtuelle Quellen.
 - Vor der Reader-API `load` (Kompilierung) und `execute` trennen; Reader-Ende
