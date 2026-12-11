@@ -14,3 +14,7 @@ function(lunaris_add_benchmark name)
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -Wpedantic>
     )
 endfunction()
+
+lunaris_add_benchmark(variable)
+lunaris_add_benchmark(function)
+lunaris_add_benchmark(script_result)
