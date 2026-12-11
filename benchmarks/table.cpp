@@ -1,5 +1,7 @@
 // Feldzugriff auf Luau-Tabellen ueber Table und seinen Feld-Proxy. Die Tabelle
-// bleibt als Handle erhalten; gemessen wird der Zugriff auf ein Feld.
+// bleibt als Handle erhalten; gemessen wird der Zugriff auf ein Feld. Die
+// Referenz haelt die Tabelle wie ein Handle als Registry-Referenz und holt sie
+// mit lua_getref, statt sie vom Stack zu lesen.
 #include "raw_state.h"
 
 #include <benchmark/benchmark.h>
@@ -47,14 +49,31 @@ BENCHMARK(tableReadNestedInt);
 
 // --- Referenz: dieselben Zugriffe ueber die Luau-C-API -----------------------
 
+// Legt die Tabelle, die der Chunk liefert, als Registry-Referenz ab.
+int referenceSettings(const lunaris_bench::RawState &raw) {
+    lua_State *L = raw.get();
+    raw.run("return {width = 1280, display = {width = 1280}}", 1);
+    const int reference = lua_ref(L, -1);
+    lua_pop(L, 1);
+    return reference;
+}
+
 void rawTableReadInt(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
-    raw.run("return {width = 1280, display = {width = 1280}}", 1);
+    const int settings = referenceSettings(raw);
+    lua_getref(L, settings);
+    lua_getfield(L, -1, "width");
+    if (lua_tointeger(L, -1) != 1280) {
+        st.SkipWithError("Referenz liest nicht 1280");
+        return;
+    }
+    lua_pop(L, 2);
     for (auto _ : st) {
-        lua_getfield(L, 1, "width");
+        lua_getref(L, settings);
+        lua_getfield(L, -1, "width");
         auto value = lua_tointeger(L, -1);
-        lua_pop(L, 1);
+        lua_pop(L, 2);
         benchmark::DoNotOptimize(value);
     }
 }
@@ -63,11 +82,13 @@ BENCHMARK(rawTableReadInt);
 void rawTableWriteInt(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
-    raw.run("return {width = 1280, display = {width = 1280}}", 1);
+    const int settings = referenceSettings(raw);
     int next = 0;
     for (auto _ : st) {
+        lua_getref(L, settings);
         lua_pushinteger(L, next);
-        lua_setfield(L, 1, "width");
+        lua_setfield(L, -2, "width");
+        lua_pop(L, 1);
         benchmark::DoNotOptimize(next);
         next = (next + 1) & 0xFFFF;
     }
@@ -78,16 +99,17 @@ BENCHMARK(rawTableWriteInt);
 void rawTableReadNestedInt(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
-    raw.run("return {width = 1280, display = {width = 1280}}", 1);
+    const int settings = referenceSettings(raw);
     for (auto _ : st) {
-        lua_getfield(L, 1, "display");
-        const int reference = lua_ref(L, -1);
-        lua_pop(L, 1);
-        lua_getref(L, reference);
+        lua_getref(L, settings);
+        lua_getfield(L, -1, "display");
+        const int display = lua_ref(L, -1);
+        lua_pop(L, 2);
+        lua_getref(L, display);
         lua_getfield(L, -1, "width");
         auto value = lua_tointeger(L, -1);
         lua_pop(L, 2);
-        lua_unref(L, reference);
+        lua_unref(L, display);
         benchmark::DoNotOptimize(value);
     }
 }

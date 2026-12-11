@@ -1,13 +1,14 @@
 // Aufrufe von C++-Callbacks aus Luau. Ein Luau-Aufruf kostet nur Nanosekunden,
 // deshalb ruft jede Benchmark-Iteration eine Luau-Funktion auf, die kInner Mal
 // den Callback aufruft. "perCall" ist die Zeit pro Callback-Aufruf; die
-// Schleife selbst kostet callbackLoopOnly und gehoert abgezogen.
+// Schleife selbst kostet callbackLoopOnly und gehoert abgezogen. Die Methode
+// des UserTypes rechnet bewusst nichts, damit der Aufwand der Aufloesung und
+// des Aufrufs gemessen wird und nicht der des Rumpfs.
 #include "raw_state.h"
 
 #include <benchmark/benchmark.h>
 #include <lunaris/state.h>
 
-#include <cmath>
 #include <memory>
 #include <string>
 
@@ -85,15 +86,15 @@ struct Point {
     double y;
     Point(double xValue, double yValue) : x(xValue), y(yValue) {
     }
-    [[nodiscard]] double distanceFromOrigin() const {
-        return std::hypot(x, y);
+    [[nodiscard]] double sum() const {
+        return x + y;
     }
 };
 
 lunaris::Function loadPointLoop(lunaris::State &state, const char *body) {
     state.registerUserType<Point>("Point")
         .constructor<double, double>()
-        .method("distanceFromOrigin", &Point::distanceFromOrigin)
+        .method("sum", &Point::sum)
         .property("x", &Point::x);
     const std::string source =
         std::string("local point = Point.new(3, 4)\n"
@@ -104,7 +105,7 @@ lunaris::Function loadPointLoop(lunaris::State &state, const char *body) {
 
 void userTypeMethod(benchmark::State &st) {
     lunaris::State state;
-    const auto loop = loadPointLoop(state, "point:distanceFromOrigin()");
+    const auto loop = loadPointLoop(state, "point:sum()");
     for (auto _ : st) {
         auto result = loop.call(kInner);
         benchmark::DoNotOptimize(result);
@@ -142,12 +143,23 @@ int rawAdd(lua_State *L) {
     return 1;
 }
 
+// Legt die Schleifenfunktion als Registry-Referenz ab, wie es der Function-Handle
+// der Lunaris-Varianten tut.
+int referenceLoop(const lunaris_bench::RawState &raw, const char *source) {
+    lua_State *L = raw.get();
+    raw.run(source, 1);
+    const int reference = lua_ref(L, -1);
+    lua_pop(L, 1);
+    return reference;
+}
+
 void rawCallbackLoopOnly(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
-    raw.run("return function(n) for i = 1, n do end end", 1);
+    const int loop =
+        referenceLoop(raw, "return function(n) for i = 1, n do end end");
     for (auto _ : st) {
-        lua_pushvalue(L, 1);
+        lua_getref(L, loop);
         lua_pushinteger(L, kInner);
         lua_call(L, 1, 0);
     }
@@ -160,9 +172,10 @@ void rawCallbackAdd(benchmark::State &st) {
     lua_State *L = raw.get();
     lua_pushcfunction(L, rawAdd, "add");
     lua_setglobal(L, "add");
-    raw.run("return function(n) for i = 1, n do add(i, 2) end end", 1);
+    const int loop = referenceLoop(
+        raw, "return function(n) for i = 1, n do add(i, 2) end end");
     for (auto _ : st) {
-        lua_pushvalue(L, 1);
+        lua_getref(L, loop);
         lua_pushinteger(L, kInner);
         lua_call(L, 1, 0);
     }
