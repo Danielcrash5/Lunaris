@@ -6,8 +6,11 @@ Nur Standardbibliothek, Python 3.9 oder neuer. Voraussetzung ist ein Build mit
 dem Preset "bench" (Release):
 
     cmake --preset bench
-    cmake --build --preset bench
     python benchmarks/run_benchmarks.py
+
+Das Skript baut vor dem Lauf (cmake --build im Build-Verzeichnis), damit nie
+veraltete Programme gemessen werden. Mit --no-build entfaellt das; dann warnt
+der Bericht, wenn Quelldateien neuer sind als die Programme.
 
 Das Skript ersetzt nur den Bereich zwischen den Markierungen
 
@@ -35,6 +38,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -57,6 +61,37 @@ def find_executables(build_dir: Path) -> list[Path]:
             continue
         found.append(path)
     return found
+
+
+def build(build_dir: Path) -> None:
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        raise SystemExit("cmake nicht gefunden; mit --no-build ohne Bauen laufen.")
+    print(f"Baue in {build_dir} ...", flush=True)
+    if subprocess.run([cmake, "--build", str(build_dir)]).returncode != 0:
+        raise SystemExit("Der Build ist fehlgeschlagen.")
+
+
+def stale_sources(executables: list[Path]) -> list[str]:
+    """Quelldateien, die neuer sind als ein Benchmark-Programm, das sie nutzt.
+
+    benchmarks/<name>.cpp gehoert zu benchmark_<name>; Bibliothek und gemeinsame
+    Header betreffen jedes Programm."""
+    common = [
+        path
+        for pattern in ("benchmarks/*.h", "include/**/*.h", "src/**/*.cpp",
+                        "src/**/*.h")
+        for path in REPO.glob(pattern)
+        if path.is_file()
+    ]
+    newer = set()
+    for exe in executables:
+        built = exe.stat().st_mtime
+        own = REPO / "benchmarks" / f"{exe.stem.removeprefix('benchmark_')}.cpp"
+        for path in [own, *common]:
+            if path.is_file() and path.stat().st_mtime > built + 1.0:
+                newer.add(path.relative_to(REPO).as_posix())
+    return sorted(newer)
 
 
 def run_one(exe: Path, args: argparse.Namespace) -> dict | None:
@@ -178,7 +213,8 @@ def first_line(path: Path) -> str:
 
 
 def build_report(groups: dict[str, dict], contexts: list[dict],
-                 args: argparse.Namespace, build_dir: Path) -> str:
+                 args: argparse.Namespace, build_dir: Path,
+                 stale: list[str]) -> str:
     context = contexts[0]
     build_type = cache_value(build_dir, "CMAKE_BUILD_TYPE")
     flags = cache_value(build_dir, f"CMAKE_CXX_FLAGS_{build_type.upper()}")
@@ -199,6 +235,12 @@ def build_report(groups: dict[str, dict], contexts: list[dict],
         warnings.append("CPU-Frequenzskalierung ist aktiv; Zahlen schwanken.")
     if dirty:
         warnings.append("Das Repository hat uncommittete Änderungen.")
+    if stale:
+        shown = ", ".join(stale[:5]) + (" ..." if len(stale) > 5 else "")
+        warnings.append(
+            "Die Benchmark-Programme sind älter als die Quellen und messen "
+            f"vermutlich einen alten Stand: {shown}"
+        )
     noisy = [
         f"{name} ({row['cv']:.1f} %)"
         for rows in groups.values()
@@ -308,12 +350,16 @@ def main() -> int:
     parser.add_argument("--min-time", type=float, default=0.5,
                         help="Mindestzeit pro Wiederholung in Sekunden")
     parser.add_argument("--filter", help="regulaerer Ausdruck fuer Benchmarks")
+    parser.add_argument("--no-build", action="store_true",
+                        help="nicht vor dem Lauf bauen")
     parser.add_argument("--max-cv", type=float, default=5.0,
                         help="Streuung in Prozent, ab der gewarnt wird")
     args = parser.parse_args()
 
     if args.repetitions < 2:
         parser.error("--repetitions muss mindestens 2 sein (fuer CV)")
+    if not args.no_build:
+        build(args.build_dir)
     executables = find_executables(args.build_dir)
     if not executables:
         raise SystemExit(
@@ -338,7 +384,13 @@ def main() -> int:
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    write_report(args.output, build_report(groups, contexts, args, args.build_dir))
+    stale = [] if not args.no_build else stale_sources(executables)
+    write_report(
+        args.output,
+        build_report(groups, contexts, args, args.build_dir, stale),
+    )
+    if stale:
+        print("Warnung: Programme sind aelter als die Quellen.", file=sys.stderr)
     print(f"Geschrieben: {args.output}")
     return 0
 

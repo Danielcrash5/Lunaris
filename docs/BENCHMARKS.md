@@ -1,7 +1,7 @@
 # Benchmarks
 
 <!-- benchmarks:begin -->
-Stand: 2026-12-11 20:43 Mitteleuropäische Zeit, Commit `38f6dcd`
+Stand: 2026-12-11 20:55 Mitteleuropäische Zeit, Commit `1709937`
 
 ### Umgebung
 
@@ -15,76 +15,74 @@ Stand: 2026-12-11 20:43 Mitteleuropäische Zeit, Commit `38f6dcd`
 
 Befehl: `python benchmarks/run_benchmarks.py --repetitions 10 --min-time 0.5`
 
-### Warnungen
-
-- Streuung über 5 %: rawTableReadInt (17.4 %), variableReadIntByNameLength/chars:1 (21.1 %), variableWriteIntByNameLength/chars:1 (14.5 %), variableWriteIntByNameLength/chars:15 (15.7 %), variableWriteIntByNameLength/chars:48 (30.9 %), rawVariableReadInt (27.2 %), rawVariableReadString (9.4 %), rawVariableWriteInt (10.2 %), rawVariableWriteIntByNameLength/chars:15 (5.9 %)
-
 Zeit ist der Median der Wandzeit; CV ist die Streuung in Prozent. Referenz ist dieselbe Operation über die Luau-C-API, Faktor ist Lunaris durch Referenz. `perCall`-Werte gelten pro Callback-Aufruf.
 
 ### callback
 
 | Benchmark | Zeit | CV | Referenz | Faktor |
 |---|---:|---:|---:|---:|
-| callbackLoopOnly | 2.76 ns | 0.7 % | 2.67 ns | 1.0x |
-| callbackAdd | 29.2 ns | 0.8 % | 16.5 ns | 1.8x |
-| callbackOverloadFirst | 35.3 ns | 0.5 % | - | - |
-| callbackOverloadLast | 36.8 ns | 0.4 % | - | - |
-| userTypeMethod | 110 ns | 2.1 % | - | - |
-| userTypePropertyRead | 146 ns | 0.5 % | - | - |
-| userTypePropertyWrite | 106 ns | 0.3 % | - | - |
+| callbackLoopOnly | 2.78 ns | 0.6 % | 2.67 ns | 1.0x |
+| callbackAdd | 28.9 ns | 0.6 % | 16.9 ns | 1.7x |
+| callbackOverloadFirst | 35.3 ns | 0.4 % | - | - |
+| callbackOverloadLast | 36.9 ns | 1.3 % | - | - |
+| userTypeMethod | 105 ns | 0.9 % | - | - |
+| userTypePropertyRead | 150 ns | 1.4 % | - | - |
+| userTypePropertyWrite | 105 ns | 1.4 % | - | - |
 
 ### function
 
 | Benchmark | Zeit | CV | Referenz | Faktor |
 |---|---:|---:|---:|---:|
-| functionCallNoArgs | 78.2 ns | 1.7 % | 15.1 ns | 5.2x |
-| functionCallTwoInts | 218 ns | 0.8 % | 21.8 ns | 10.0x |
-| functionCallTwoIntsAndGet | 237 ns | 0.9 % | - | - |
-| functionSafeCallTwoInts | 220 ns | 0.8 % | - | - |
+| functionCallNoArgs | 75.9 ns | 0.7 % | 16.7 ns | 4.5x |
+| functionCallTwoInts | 227 ns | 1.5 % | 23 ns | 9.9x |
+| functionCallNoArgsOneResult | 126 ns | 0.3 % | 20.6 ns | 6.1x |
+| functionCallTwoIntsNoResult | 173 ns | 0.4 % | 19.2 ns | 9.1x |
+| functionCallTwoIntsAndGet | 245 ns | 1.3 % | - | - |
+| functionSafeCallTwoInts | 236 ns | 1.5 % | - | - |
 
 ### handle_script
 
 | Benchmark | Zeit | CV | Referenz | Faktor |
 |---|---:|---:|---:|---:|
-| handleGetTable | 107 ns | 0.5 % | 24 ns | 4.5x |
-| handleGetFunction | 69.5 ns | 0.6 % | - | - |
-| scriptReturnOne | 2.46 µs | 0.5 % | 2.3 µs | 1.1x |
-| scriptAssignGlobal | 2.96 µs | 0.3 % | 2.82 µs | 1.1x |
+| handleGetTable | 111 ns | 0.9 % | 24 ns | 4.6x |
+| handleGetFunction | 71.5 ns | 1.7 % | - | - |
+| scriptReturnOne | 2.44 µs | 0.4 % | 2.29 µs | 1.1x |
+| scriptAssignGlobal | 2.96 µs | 0.3 % | 2.86 µs | 1.0x |
 
 ### script_result
 
 | Benchmark | Zeit | CV | Referenz | Faktor |
 |---|---:|---:|---:|---:|
-| scriptResultGetInt | 16.4 ns | 0.7 % | 1.77 ns | 9.3x |
-| scriptResultGetDouble | 15.8 ns | 0.8 % | - | - |
-| scriptResultGetShortString | 18.4 ns | 1.8 % | 5.51 ns | 3.3x |
-| scriptResultGetBool | 15.3 ns | 1.1 % | - | - |
-| scriptResultGetLongString | 44.6 ns | 0.7 % | 32.1 ns | 1.4x |
+| scriptResultGetInt | 16.3 ns | 0.8 % | 7.6 ns | 2.1x |
+| scriptResultGetDouble | 15.8 ns | 1.1 % | - | - |
+| scriptResultGetShortString | 18.9 ns | 2.0 % | 11 ns | 1.7x |
+| scriptResultGetBool | 15.3 ns | 0.8 % | - | - |
+| scriptResultGetLongString | 46.2 ns | 0.8 % | 37.9 ns | 1.2x |
 
 ### table
 
 | Benchmark | Zeit | CV | Referenz | Faktor |
 |---|---:|---:|---:|---:|
-| tableReadInt | 113 ns | 1.2 % | 17.2 ns | 6.6x |
-| tableWriteInt | 116 ns | 1.6 % | 15.9 ns | 7.3x |
-| tableReadNestedInt | 289 ns | 1.1 % | 44 ns | 6.6x |
+| tableReadInt | 109 ns | 2.1 % | 20.6 ns | 5.3x |
+| tableWriteInt | 112 ns | 0.7 % | 22.4 ns | 5.0x |
+| tableReadNestedInt | 280 ns | 0.9 % | 48.8 ns | 5.7x |
 
 ### variable
 
 | Benchmark | Zeit | CV | Referenz | Faktor |
 |---|---:|---:|---:|---:|
-| variableReadInt | 61.2 ns | 1.8 % | 21.3 ns | 2.9x |
-| variableReadString | 60.1 ns | 2.7 % | 20.5 ns | 2.9x |
-| variableWriteInt | 69.1 ns | 1.4 % | 17.8 ns | 3.9x |
-| variableWriteString | 71.4 ns | 2.3 % | 21.1 ns | 3.4x |
-| variableReadIntByNameLength/chars:1 | 90 ns | 21.1 % | 16.3 ns | 5.5x |
-| variableReadIntByNameLength/chars:15 | 76.7 ns | 3.6 % | 26.3 ns | 2.9x |
-| variableReadIntByNameLength/chars:16 | 107 ns | 1.8 % | 25.7 ns | 4.2x |
-| variableReadIntByNameLength/chars:32 | 110 ns | 1.2 % | 29.6 ns | 3.7x |
-| variableReadIntByNameLength/chars:48 | 117 ns | 1.3 % | 36.2 ns | 3.2x |
-| variableWriteIntByNameLength/chars:1 | 86.8 ns | 14.5 % | 14.9 ns | 5.8x |
-| variableWriteIntByNameLength/chars:15 | 84.5 ns | 15.7 % | 24.8 ns | 3.4x |
-| variableWriteIntByNameLength/chars:16 | 116 ns | 1.6 % | 23 ns | 5.1x |
-| variableWriteIntByNameLength/chars:32 | 119 ns | 1.1 % | 28.6 ns | 4.2x |
-| variableWriteIntByNameLength/chars:48 | 124 ns | 30.9 % | 34.9 ns | 3.6x |
+| variableReadInt | 60.6 ns | 0.8 % | 15.5 ns | 3.9x |
+| variableReadString | 59.4 ns | 2.2 % | 19.4 ns | 3.1x |
+| variableWriteInt | 66.1 ns | 1.0 % | 14 ns | 4.7x |
+| variableWriteString | 66.6 ns | 1.2 % | 20.3 ns | 3.3x |
+| variableReadIntByNameLength/chars:1 | 61 ns | 0.7 % | 15.5 ns | 3.9x |
+| variableReadIntByNameLength/chars:15 | 72.5 ns | 0.5 % | 25.2 ns | 2.9x |
+| variableReadIntByNameLength/chars:16 | 103 ns | 0.9 % | 23 ns | 4.5x |
+| variableReadIntByNameLength/chars:32 | 104 ns | 0.6 % | 28.3 ns | 3.7x |
+| variableReadIntByNameLength/chars:48 | 112 ns | 0.6 % | 34.4 ns | 3.2x |
+| variableWriteIntByNameLength/chars:1 | 59.4 ns | 0.8 % | 14.2 ns | 4.2x |
+| variableWriteIntByNameLength/chars:15 | 74.2 ns | 0.6 % | 23.5 ns | 3.2x |
+| variableWriteIntByNameLength/chars:16 | 111 ns | 0.4 % | 21.7 ns | 5.1x |
+| variableWriteIntByNameLength/chars:32 | 114 ns | 0.8 % | 26.5 ns | 4.3x |
+| variableWriteIntByNameLength/chars:48 | 119 ns | 0.8 % | 33 ns | 3.6x |
 <!-- benchmarks:end -->
