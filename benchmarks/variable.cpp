@@ -1,6 +1,8 @@
 // Lesen und Schreiben globaler Variablen ueber state["name"]. Jede Operation
-// legt pro Aufruf einen Variable-Proxy an; der Namensvergleich zwischen kurzem
-// und langem Namen zeigt, ob der Name pro Zugriff Speicher anfordert.
+// legt pro Aufruf einen Variable-Proxy an, der den Namen als std::string haelt.
+// Die Namenslaengen-Reihen (Lunaris und C-API-Referenz) zeigen, ob und ab
+// welcher Laenge der Name pro Zugriff Speicher anfordert: 15 Zeichen passen in
+// den Small-String-Puffer gaengiger Standardbibliotheken, 16 nicht mehr.
 #include "raw_state.h"
 
 #include <benchmark/benchmark.h>
@@ -20,18 +22,6 @@ void variableReadInt(benchmark::State &st) {
     }
 }
 BENCHMARK(variableReadInt);
-
-void variableReadIntLongName(benchmark::State &st) {
-    lunaris::State state;
-    state["a_rather_long_global_variable_name_for_benchmarks"] = 42;
-    for (auto _ : st) {
-        auto value =
-            state["a_rather_long_global_variable_name_for_benchmarks"]
-                .get<int>();
-        benchmark::DoNotOptimize(value);
-    }
-}
-BENCHMARK(variableReadIntLongName);
 
 void variableReadString(benchmark::State &st) {
     lunaris::State state;
@@ -54,17 +44,6 @@ void variableWriteInt(benchmark::State &st) {
 }
 BENCHMARK(variableWriteInt);
 
-void variableWriteIntLongName(benchmark::State &st) {
-    lunaris::State state;
-    int next = 0;
-    for (auto _ : st) {
-        state["a_rather_long_global_variable_name_for_benchmarks"] = next;
-        benchmark::DoNotOptimize(next);
-        next = (next + 1) & 0xFFFF;
-    }
-}
-BENCHMARK(variableWriteIntLongName);
-
 void variableWriteString(benchmark::State &st) {
     lunaris::State state;
     for (auto _ : st) {
@@ -72,6 +51,34 @@ void variableWriteString(benchmark::State &st) {
     }
 }
 BENCHMARK(variableWriteString);
+
+// Namenslaenge in Zeichen: unter, an und ueber der Small-String-Grenze.
+void nameLengths(benchmark::Benchmark *benchmark) {
+    benchmark->ArgName("chars")->Arg(1)->Arg(15)->Arg(16)->Arg(32)->Arg(48);
+}
+
+void variableReadIntByNameLength(benchmark::State &st) {
+    lunaris::State state;
+    const std::string name(static_cast<std::size_t>(st.range(0)), 'n');
+    state[name] = 42;
+    for (auto _ : st) {
+        auto value = state[name].get<int>();
+        benchmark::DoNotOptimize(value);
+    }
+}
+BENCHMARK(variableReadIntByNameLength)->Apply(nameLengths);
+
+void variableWriteIntByNameLength(benchmark::State &st) {
+    lunaris::State state;
+    const std::string name(static_cast<std::size_t>(st.range(0)), 'n');
+    int next = 0;
+    for (auto _ : st) {
+        state[name] = next;
+        benchmark::DoNotOptimize(next);
+        next = (next + 1) & 0xFFFF;
+    }
+}
+BENCHMARK(variableWriteIntByNameLength)->Apply(nameLengths);
 
 // --- Referenz: dieselben Operationen ueber die Luau-C-API --------------------
 
@@ -127,5 +134,34 @@ void rawVariableWriteString(benchmark::State &st) {
     }
 }
 BENCHMARK(rawVariableWriteString);
+
+void rawVariableReadIntByNameLength(benchmark::State &st) {
+    lunaris_bench::RawState raw;
+    lua_State *L = raw.get();
+    const std::string name(static_cast<std::size_t>(st.range(0)), 'n');
+    lua_pushinteger(L, 42);
+    lua_setglobal(L, name.c_str());
+    for (auto _ : st) {
+        lua_getglobal(L, name.c_str());
+        auto value = lua_tointeger(L, -1);
+        lua_pop(L, 1);
+        benchmark::DoNotOptimize(value);
+    }
+}
+BENCHMARK(rawVariableReadIntByNameLength)->Apply(nameLengths);
+
+void rawVariableWriteIntByNameLength(benchmark::State &st) {
+    lunaris_bench::RawState raw;
+    lua_State *L = raw.get();
+    const std::string name(static_cast<std::size_t>(st.range(0)), 'n');
+    int next = 0;
+    for (auto _ : st) {
+        lua_pushinteger(L, next);
+        lua_setglobal(L, name.c_str());
+        benchmark::DoNotOptimize(next);
+        next = (next + 1) & 0xFFFF;
+    }
+}
+BENCHMARK(rawVariableWriteIntByNameLength)->Apply(nameLengths);
 
 } // namespace
