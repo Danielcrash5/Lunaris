@@ -66,7 +66,7 @@ BENCHMARK(scriptResultGetLongString);
 
 // --- Referenz: dieselben Lesezugriffe ueber die Luau-C-API -------------------
 
-void rawGetInt(benchmark::State &st) {
+void rawScriptResultGetInt(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
     raw.run(kChunk, 5);
@@ -75,9 +75,9 @@ void rawGetInt(benchmark::State &st) {
         benchmark::DoNotOptimize(value);
     }
 }
-BENCHMARK(rawGetInt);
+BENCHMARK(rawScriptResultGetInt);
 
-void rawGetShortString(benchmark::State &st) {
+void rawScriptResultGetShortString(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
     raw.run(kChunk, 5);
@@ -88,9 +88,9 @@ void rawGetShortString(benchmark::State &st) {
         benchmark::DoNotOptimize(value);
     }
 }
-BENCHMARK(rawGetShortString);
+BENCHMARK(rawScriptResultGetShortString);
 
-void rawGetLongString(benchmark::State &st) {
+void rawScriptResultGetLongString(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
     raw.run(kChunk, 5);
@@ -101,6 +101,6 @@ void rawGetLongString(benchmark::State &st) {
         benchmark::DoNotOptimize(value);
     }
 }
-BENCHMARK(rawGetLongString);
+BENCHMARK(rawScriptResultGetLongString);
 
 } // namespace

@@ -61,7 +61,7 @@ BENCHMARK(functionSafeCallTwoInts);
 
 // --- Referenz: derselbe Aufruf ueber die Luau-C-API --------------------------
 
-void rawCallNoArgs(benchmark::State &st) {
+void rawFunctionCallNoArgs(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
     raw.run("return function() end", 1); // Funktion liegt auf Stackindex 1
@@ -70,9 +70,9 @@ void rawCallNoArgs(benchmark::State &st) {
         lua_call(L, 0, 0);
     }
 }
-BENCHMARK(rawCallNoArgs);
+BENCHMARK(rawFunctionCallNoArgs);
 
-void rawCallTwoInts(benchmark::State &st) {
+void rawFunctionCallTwoInts(benchmark::State &st) {
     lunaris_bench::RawState raw;
     lua_State *L = raw.get();
     raw.run("return function(a, b) return a + b end", 1);
@@ -86,6 +86,6 @@ void rawCallTwoInts(benchmark::State &st) {
         benchmark::DoNotOptimize(sum);
     }
 }
-BENCHMARK(rawCallTwoInts);
+BENCHMARK(rawFunctionCallTwoInts);
 
 } // namespace
