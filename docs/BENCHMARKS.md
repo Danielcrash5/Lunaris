@@ -1,5 +1,11 @@
 # Benchmarks
 
+Messbasis für 0.6: Wie viel kostet Lunaris gegenüber der Luau-C-API? Jede Zeile
+vergleicht eine Lunaris-Operation mit derselben Operation ohne Lunaris (der
+Referenz). Die Basis unten ist der Maßstab, an dem in 1.2 jede Optimierung
+gemessen wird. Neu erzeugen: `python benchmarks/run_benchmarks.py` (baut, läuft
+und ersetzt nur den Bereich zwischen den Markierungen).
+
 <!-- benchmarks:begin -->
 Stand: 2026-12-11 20:55 Mitteleuropäische Zeit, Commit `1709937`
 
@@ -86,3 +92,61 @@ Zeit ist der Median der Wandzeit; CV ist die Streuung in Prozent. Referenz ist d
 | variableWriteIntByNameLength/chars:32 | 114 ns | 0.8 % | 26.5 ns | 4.3x |
 | variableWriteIntByNameLength/chars:48 | 119 ns | 0.8 % | 33 ns | 3.6x |
 <!-- benchmarks:end -->
+
+## Relevanzschwelle
+
+Festgelegt am 2026-12-12, vor jeder Optimierung.
+
+- Eine Optimierung gilt als belegt, wenn der betroffene Benchmark um mindestens
+  10 % schneller wird (Median der Wandzeit, 10 Wiederholungen) und kein anderer
+  Benchmark um mehr als 5 % langsamer wird.
+- Begründung: Die größte Streuung der Basis ist 2,2 %, die Drift zwischen zwei
+  Läufen derselben Maschine liegt bei etwa 3 %. 10 % ist mehr als das
+  Dreifache davon.
+- Kontrollgruppe sind die `raw`-Zeilen. Verschieben sie sich gegenüber der Basis
+  um mehr als 5 %, hat sich die Maschine verändert; der Vergleich ist ungültig
+  und der Lauf wird wiederholt.
+- Benchmarks mit einer Streuung über 4 % werden vor einem Urteil mit 30 statt
+  10 Wiederholungen neu gemessen.
+- Verglichen wird nur auf derselben Maschine mit demselben Compiler und denselben
+  Flags. Zahlen anderer Maschinen sind nicht vergleichbar.
+
+## Kostenmodell der Basis
+
+Aus den Medianen der Basis oben (Commit `1709937`) abgeleitet: Differenz
+zwischen Lunaris und Referenz, keine Profilmessung.
+
+| Operation | Aufschlag über der Referenz |
+|---|---|
+| `state["x"]` lesen oder schreiben | etwa 45 ns fix, dazu etwa 33 bis 38 ns bei Namen ab 16 Zeichen |
+| `call()` | etwa 59 ns fix, etwa 49 bis 50 ns pro Argument, etwa 50 bis 54 ns pro Ergebnis |
+| `get<T>` | etwa 8 ns fix, für alle gemessenen Typen gleich |
+| C++-Callback aus Luau | etwa 12 ns, ein Overload kostet etwa 6 ns mehr, seine Position nicht |
+| UserType-Methode | etwa 105 ns pro Aufruf, ein einfacher Callback etwa 29 ns |
+| `Table`-Feldzugriff | etwa 88 ns, etwa das Doppelte eines `Variable`-Zugriffs |
+| `script()` | unter 7 %, das Kompilieren dominiert |
+
+- Die Namensstufe liegt genau zwischen 15 und 16 Zeichen. Das ist die Grenze des
+  Small-String-Puffers; darüber allokiert der Name im `Variable`-Proxy. Die
+  Allokation (etwa 30 ns) ist so groß wie die beim Lesen eines langen Strings
+  mit `get<std::string>`.
+- Die Kosten von `call()` addieren sich: 75,9 + 2 × 48,6 + 50,1 = 223 ns,
+  gemessen sind 227 ns.
+- Hypothese, nicht gemessen: Der Quellcode führt viele Operationen in einem
+  eigenen `lua_pcall` aus (`rawGetGlobal` in `variable.cpp`, `pushArgument` in
+  `function.cpp`). Das passt zu den fixen Kosten und zu den Kosten pro Argument.
+  Bevor daran etwas geändert wird, misst ein Benchmark den Preis eines leeren
+  `lua_pcall`. Die Sicherheitsentscheidung dahinter (`lua_pcall` immer) wird in
+  1.2 nicht ohne Not aufgegeben.
+- Ungeklärt: `userTypePropertyRead` (150 ns) ist 45 ns teurer als
+  `userTypePropertyWrite` (105 ns), und `get<Table>` (111 ns) ist 40 ns teurer
+  als `get<Function>` (71,5 ns), obwohl beide Handles Registry-Referenzen sind.
+
+## Grenzen der Messung
+
+- Eine Maschine, ein Compiler (siehe Umgebung); MSVC und Linux sind nicht
+  gemessen.
+- Ein Thread, warme Pfade. Kalter Start und Cache-Effekte sind nicht erfasst.
+- Wandzeit als Hauptwert; die CPU-Zeit ist unter Windows grob aufgelöst.
+- Die Referenz ist eine Untergrenze und kein Ziel: Lunaris prüft Typen und fängt
+  Fehler ab (Sicherheitsprüfungen sind immer an), die Referenz tut das nicht.

@@ -27,6 +27,19 @@ ctest --preset default
 
 The preset uses Ninja and a Debug build.
 
+## Benchmarks
+
+Benchmarks only make sense in a Release build and are off by default
+(`LUNARIS_BUILD_BENCHMARKS`). The `bench` preset enables them:
+
+```
+cmake --preset bench
+python benchmarks/run_benchmarks.py
+```
+
+The script builds, runs all benchmarks and writes the results to
+`docs/BENCHMARKS.md`. That file also describes how results are compared.
+
 ## GitHub release source archive
 
 Pushing a `v*` tag creates a GitHub Release with a
