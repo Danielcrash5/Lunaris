@@ -4,9 +4,10 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** 0.6 (Messbasis) beginnen: Benchmark-Harness wählen und die
-Relevanzschwelle festlegen, bevor die erste Zahl gemessen wird. 0.1–0.5 sind
-abgeschlossen (Tabellenzeilen 1–10).
+**Nächster Schritt:** 0.6 abschließen: CI-Lauf der Benchmarks prüfen (MSVC), dann
+Tag `v0.6.0`. Danach 0.7: die offenen Detailfragen zu `Object` und die
+Container-Liste entscheiden, bevor Code entsteht. 0.1–0.5 sind abgeschlossen
+(Tabellenzeilen 1–10).
 
 ## Zielsatz
 
@@ -346,22 +347,21 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 - **Referenz:** dieselben Operationen direkt über die Luau-C-API, soweit
   sinnvoll. Sie ist die Untergrenze, an der sich der Overhead von Lunaris
   messen lässt.
-- **Relevanzschwelle:** wird vor der ersten Messung festgelegt und in der Doku
-  eingetragen. Vorschlag: mindestens 20 % Gewinn auf dem betroffenen Benchmark,
-  ohne mehr als 5 % Verlust auf den anderen.
-- **Harness:** wird in dieser Phase gewählt (eigenes Mini-Harness oder ein
-  externes Framework nur für das Benchmark-Target). Der Kern bekommt keine neue
-  Abhängigkeit.
+- **Relevanzschwelle:** festgelegt in `docs/BENCHMARKS.md`: mindestens 10 %
+  Gewinn auf dem betroffenen Benchmark, höchstens 5 % Verlust auf den anderen,
+  die `raw`-Zeilen als Kontrollgruppe.
+- **Harness:** Google Benchmark, vendort in `thirdparty/benchmark`, nur für das
+  Benchmark-Target. Der Kern bekommt keine neue Abhängigkeit.
 
 #### 0.6 fertig, wenn
 
 - [ ] Das Benchmark-Target ist standardmäßig aus (eigene Option), wird im CI
       gebaut, dort aber nicht ausgeführt.
-- [ ] Jeder oben genannte Pfad hat einen Benchmark, mit C-API-Referenz, wo
+- [x] Jeder oben genannte Pfad hat einen Benchmark, mit C-API-Referenz, wo
       sinnvoll.
-- [ ] Die Ausgangsbasis ist dokumentiert (`docs/BENCHMARKS.md`): Zahlen,
+- [x] Die Ausgangsbasis ist dokumentiert (`docs/BENCHMARKS.md`): Zahlen,
       Maschine, Compiler, Flags und der Befehl zum Reproduzieren.
-- [ ] Die Relevanzschwelle ist festgelegt und eingetragen, vor jeder
+- [x] Die Relevanzschwelle ist festgelegt und eingetragen, vor jeder
       Optimierung.
 - [ ] `project(Lunaris VERSION 0.6.0)` und Git-Tag `v0.6.0`
 

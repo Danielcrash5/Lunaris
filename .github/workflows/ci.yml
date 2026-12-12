@@ -52,6 +52,49 @@ jobs:
       - name: Test
         run: ctest --preset default
 
+  # Benchmarks werden nur gebaut, nicht ausgefuehrt: Messungen auf geteilten
+  # Runnern rauschen zu stark. Die Tests laufen im Release-Build, damit
+  # Verhalten, das von NDEBUG abhaengt, auffaellt.
+  benchmarks:
+    name: Benchmarks (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (GCC)
+            os: ubuntu-24.04
+          - name: Windows (MSVC)
+            os: windows-latest
+            cmake-args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Ninja (Windows, only if missing)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y
+          }
+
+      - name: Configure
+        run: cmake --preset bench ${{ matrix.cmake-args }}
+
+      - name: Build (tests and benchmarks)
+        run: cmake --build --preset bench
+
+      - name: Test (Release)
+        run: ctest --preset bench
+
   sanitize:
     name: Linux (GCC, ASan + UBSan)
     needs: build-test
