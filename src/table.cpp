@@ -4,6 +4,7 @@
 #include "lunaris/detail/state_context.h"
 #include "lunaris/error.h"
 #include "lunaris/function.h"
+#include "lunaris/object.h"
 #include "runtime_error.h"
 
 #include <lua.h>
@@ -115,6 +116,23 @@ enum class SetKind : std::uint8_t {
     string,
     buffer,
 };
+
+struct TableObjectAssignment {
+    const detail::TableReference *table;
+    const detail::TableKey *key;
+    const Object *value;
+};
+
+int protectedSetObject(lua_State *state) {
+    const auto *assignment =
+        static_cast<const TableObjectAssignment *>(lua_touserdata(state, 1));
+    lua_getref(state, assignment->table->reference());
+    pushKey(state, *assignment->key);
+    detail::ObjectAccess::push(*assignment->value, state,
+                               *assignment->table->stateContext());
+    lua_settable(state, -3);
+    return 0;
+}
 
 int protectedSetTableField(lua_State *state) {
     const auto *tableReference =
@@ -253,6 +271,38 @@ Type TableField::type() const {
                                     [](lua_State *state, int index) {
                                         return toType(lua_type(state, index));
                                     });
+}
+
+Object TableField::object() const {
+    return getTableFieldValue<Object>(
+        m_tableReference, m_key, LUA_TNONE, "",
+        [this](lua_State *state, int index) {
+            return detail::ObjectAccess::retain(m_tableReference->stateContext(),
+                                                state, index);
+        });
+}
+
+TableField &TableField::operator=(const Object &value) {
+    lua_State *state = requireOpenState(m_tableReference);
+    detail::ObjectAccess::validate(value, *m_tableReference->stateContext());
+    if (lua_checkstack(state, 2) == 0) {
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                .message = "lunaris: not enough memory"});
+    }
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    TableObjectAssignment assignment{m_tableReference.get(), &m_key, &value};
+    lua_pushcfunction(state, protectedSetObject, nullptr);
+    pushPointer(state, &assignment);
+    detail::ExecutionScope scope(*m_tableReference->stateContext());
+    const int status = lua_pcall(state, 1, 0, 0);
+    if (scope.timedOut()) {
+        throw Error(ErrorDetails{.kind = ErrorKind::timeout,
+                                .message = "lunaris: CPU time limit exceeded"});
+    }
+    if (status != LUA_OK) {
+        throwLuaError(state, status);
+    }
+    return *this;
 }
 
 bool TableField::getBool() const {

@@ -13,6 +13,7 @@ add_executable(LunarisTests
     script_details.test.cpp
     script_traceback.test.cpp
     script_get.test.cpp
+    object.test.cpp
     variable_contract.test.cpp
     variable.test.cpp
     type.test.cpp
