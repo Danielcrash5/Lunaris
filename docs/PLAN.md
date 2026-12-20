@@ -33,6 +33,15 @@ Speicher, geschützte Globals).
 
 ## Entscheidungen
 
+- Für 0.7 werden `std::vector`, `std::array`, `std::map` und
+  `std::unordered_map` als Kopien übertragen. Sequenzen verwenden die
+  Luau-Indizes ab 1, Maps unterstützen String- und Zahlenschlüssel.
+- `Object` hält eine Registry-Referenz, auch für `nil`. Eine Kopie hält eine
+  eigene Referenz auf denselben Wert. Vergleiche verwenden Luau-Rohgleichheit.
+  `Object` ist als Callback-Parameter und Rückgabewert erlaubt. Userdata wird
+  über typgeprüfte Zugriffe geliehen und bleibt an den State gebunden.
+  `get<T>()` verwendet dieselben Typregeln wie `ScriptResult::get<T>()`.
+
 - C++23 (`std::expected`), Exceptions erlaubt, `LUA_USE_LONGJMP` bleibt aus.
 - Statische Bibliothek, Templates im Header, Einbindung per `add_subdirectory`.
 - Luau ist vendort (`thirdparty/luau`), Version steht in `VERSION.md` dort.
