@@ -25,6 +25,17 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
+    },
+    {
+      "name": "bench",
+      "displayName": "Lunaris (Ninja, Release, Benchmarks)",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-bench",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "LUNARIS_BUILD_EXAMPLES": "OFF",
+        "LUNARIS_BUILD_BENCHMARKS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -35,6 +46,10 @@
     {
       "name": "sanitize",
       "configurePreset": "sanitize"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench"
     }
   ],
   "testPresets": [
@@ -52,6 +67,11 @@
       "name": "sanitize",
       "inherits": "default",
       "configurePreset": "sanitize"
+    },
+    {
+      "name": "bench",
+      "inherits": "default",
+      "configurePreset": "bench"
     }
   ]
 }

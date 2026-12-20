@@ -4,6 +4,7 @@
 #include "lunaris/detail/state_context.h"
 #include "lunaris/error.h"
 #include "lunaris/function.h"
+#include "lunaris/object.h"
 
 #include <lua.h>
 
@@ -45,6 +46,21 @@ enum class SetKind : std::uint8_t {
     string,
     buffer,
 };
+
+struct ObjectAssignment {
+    const std::string *name;
+    const Object *value;
+    const detail::StateContext *context;
+};
+
+int rawSetGlobalObject(lua_State *state) {
+    const auto *assignment =
+        static_cast<const ObjectAssignment *>(lua_touserdata(state, 1));
+    lua_pushlstring(state, assignment->name->data(), assignment->name->size());
+    detail::ObjectAccess::push(*assignment->value, state, *assignment->context);
+    lua_rawset(state, LUA_GLOBALSINDEX);
+    return 0;
+}
 
 int rawSetGlobal(lua_State *state) {
     const auto *name =
@@ -163,6 +179,29 @@ Type Variable::type() const {
                                 [](lua_State *state, int index) {
                                     return toType(lua_type(state, index));
                                 });
+}
+
+Object Variable::object() const {
+    return getGlobalValue<Object>(
+        m_stateContext, m_name, LUA_TNONE, "",
+        [this](lua_State *state, int index) {
+            return detail::ObjectAccess::retain(m_stateContext, state, index);
+        });
+}
+
+Variable &Variable::operator=(const Object &value) {
+    lua_State *state = requireOpenState(m_stateContext);
+    detail::ObjectAccess::validate(value, *m_stateContext);
+    checkStack(state, 3);
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    ObjectAssignment assignment{&m_name, &value, m_stateContext.get()};
+    lua_pushcfunction(state, rawSetGlobalObject, nullptr);
+    pushPointer(state, &assignment);
+    const int status = lua_pcall(state, 1, 0, 0);
+    if (status != LUA_OK) {
+        throwLuaError(state, status);
+    }
+    return *this;
 }
 
 void Variable::ensureOpen() const {

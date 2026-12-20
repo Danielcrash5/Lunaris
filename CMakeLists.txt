@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # Die Version steht nur hier.
-project(Lunaris VERSION 0.5.0 LANGUAGES CXX)
+project(Lunaris VERSION 0.7.0 LANGUAGES CXX)
 
 # Nur im eigenen Repo: compile_commands.json fuer clang-tidy.
 if(PROJECT_IS_TOP_LEVEL)
@@ -18,6 +18,8 @@ if(PROJECT_IS_TOP_LEVEL AND
 endif()
 option(LUNARIS_BUILD_TESTS "Unit-Tests bauen" ${_lunaris_build_tests_default})
 option(LUNARIS_BUILD_EXAMPLES "Examples bauen" ${PROJECT_IS_TOP_LEVEL})
+# Benchmarks sind nur in einem Release-Build aussagekraeftig und standardmaessig aus.
+option(LUNARIS_BUILD_BENCHMARKS "Benchmarks bauen" OFF)
 unset(_lunaris_build_tests_default)
 
 # --- Luau ---------------------------------------------------------------------
@@ -46,6 +48,7 @@ add_library(Lunaris STATIC
     src/state_context.cpp
     src/error.cpp
     src/script_result.cpp
+    src/object.cpp
     src/type.cpp
     src/variable.cpp
     src/function.cpp
@@ -94,4 +97,24 @@ endif()
 
 if(LUNARIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+if(LUNARIS_BUILD_BENCHMARKS)
+    if(NOT CMAKE_CONFIGURATION_TYPES AND
+       (CMAKE_BUILD_TYPE STREQUAL "" OR CMAKE_BUILD_TYPE STREQUAL "Debug"))
+        message(WARNING "Benchmarks ohne Release-Build messen Debug-Code "
+                        "(Preset: bench).")
+    endif()
+
+    # Google Benchmark wird nur als Bibliothek gebraucht: keine eigenen Tests
+    # (sonst landen sie in ctest und kollidieren mit unserem GoogleTest), kein
+    # Install und kein -Werror auf fremdem Code.
+    if(NOT TARGET benchmark::benchmark)
+        set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+        set(BENCHMARK_ENABLE_GTEST_TESTS OFF CACHE BOOL "" FORCE)
+        set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+        set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+        add_subdirectory(thirdparty/benchmark EXCLUDE_FROM_ALL)
+    endif()
+    add_subdirectory(benchmarks)
 endif()

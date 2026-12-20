@@ -4,9 +4,10 @@ A C++23 library for embedding [Luau](https://github.com/luau-lang/luau), with an
 API in the spirit of [sol3](https://github.com/ThePhD/sol2). Lunaris reports
 errors with exceptions and optionally supports sandboxed script execution.
 
-> **Status: 0.4.0.** The API is still under development and may change.
-> Sandboxing, resource limits, script-file support, and Usertype bindings are
-> available. See [docs/PLAN.md](docs/PLAN.md) for the remaining roadmap.
+> **Status: 0.7.0.** The API is still under development and may change.
+> Retained Objects and copied container conversions are available alongside
+> script-file support and Usertype bindings. See [docs/PLAN.md](docs/PLAN.md)
+> for the remaining roadmap.
 
 ## Requirements
 
@@ -26,6 +27,19 @@ ctest --preset default
 ```
 
 The preset uses Ninja and a Debug build.
+
+## Benchmarks
+
+Benchmarks only make sense in a Release build and are off by default
+(`LUNARIS_BUILD_BENCHMARKS`). The `bench` preset enables them:
+
+```
+cmake --preset bench
+python benchmarks/run_benchmarks.py
+```
+
+The script builds, runs all benchmarks and writes the results to
+`docs/BENCHMARKS.md`. That file also describes how results are compared.
 
 ## GitHub release source archive
 
@@ -49,6 +63,15 @@ Tests and examples are only built when Lunaris is the top-level project.
 #include <lunaris/state.h>
 
 lunaris::State state; // owns a Luau state and closes it on destruction
+```
+
+Use `<lunaris/container.h>` to copy supported C++ containers into Luau
+tables and back. A retained `Object` can also be passed through callbacks.
+
+```cpp
+auto values = lunaris::toObject(state, std::vector<int>{1, 2, 3});
+state["values"] = values;
+auto copy = lunaris::fromObject<std::vector<int>>(state["values"].object());
 ```
 
 `scriptFile()` and `safeScriptFile()` run `.lua` and `.luau` source files.
