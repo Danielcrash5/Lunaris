@@ -12,6 +12,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  type-declarations:
+    name: Luau type declarations
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build Luau analyzer
+        run: |
+          cmake -S thirdparty/luau -B build/luau-analysis -G Ninja -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_CLI=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/luau-analysis --target Luau.Analyze.CLI --parallel 2
+      - name: Check declarations
+        run: |
+          cmake --preset default -DLUNARIS_LUAU_ANALYZE="$PWD/build/luau-analysis/luau-analyze"
+          cmake --build --preset default --target example_declarations
+          ctest --test-dir build -R '^TypeDeclarations.Analyze$' --output-on-failure
+
   build-test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

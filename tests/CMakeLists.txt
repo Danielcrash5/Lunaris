@@ -15,6 +15,7 @@ add_executable(LunarisTests
     script_get.test.cpp
     object.test.cpp
     container.test.cpp
+    declarations.test.cpp
     variable_contract.test.cpp
     variable.test.cpp
     type.test.cpp

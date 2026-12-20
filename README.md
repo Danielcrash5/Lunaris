@@ -4,9 +4,9 @@ A C++23 library for embedding [Luau](https://github.com/luau-lang/luau), with an
 API in the spirit of [sol3](https://github.com/ThePhD/sol2). Lunaris reports
 errors with exceptions and optionally supports sandboxed script execution.
 
-> **Status: 0.7.0.** The API is still under development and may change.
-> Retained Objects and copied container conversions are available alongside
-> script-file support and Usertype bindings. See [docs/PLAN.md](docs/PLAN.md)
+> **Status: 0.8.0.** The API is still under development and may change.
+> Luau type declarations, retained Objects and copied container conversions
+> are available. See [docs/PLAN.md](docs/PLAN.md)
 > for the remaining roadmap.
 
 ## Requirements
@@ -73,6 +73,10 @@ auto values = lunaris::toObject(state, std::vector<int>{1, 2, 3});
 state["values"] = values;
 auto copy = lunaris::fromObject<std::vector<int>>(state["values"].object());
 ```
+
+Generate Luau type-checking modules with `<lunaris/declarations.h>`.
+See [type declarations](docs/TYPE_DECLARATIONS.md) for the format and analyzer
+setup.
 
 `scriptFile()` and `safeScriptFile()` run `.lua` and `.luau` source files.
 Loading `.luac` bytecode requires explicitly passing

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # Die Version steht nur hier.
-project(Lunaris VERSION 0.7.0 LANGUAGES CXX)
+project(Lunaris VERSION 0.8.0 LANGUAGES CXX)
 
 # Nur im eigenen Repo: compile_commands.json fuer clang-tidy.
 if(PROJECT_IS_TOP_LEVEL)
@@ -49,6 +49,7 @@ add_library(Lunaris STATIC
     src/error.cpp
     src/script_result.cpp
     src/object.cpp
+    src/declarations.cpp
     src/type.cpp
     src/variable.cpp
     src/function.cpp
@@ -97,6 +98,17 @@ endif()
 
 if(LUNARIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+set(LUNARIS_LUAU_ANALYZE "" CACHE FILEPATH "Path to luau-analyze for declaration tests")
+if(LUNARIS_BUILD_EXAMPLES AND LUNARIS_LUAU_ANALYZE)
+    add_test(NAME TypeDeclarations.Analyze
+        COMMAND ${CMAKE_COMMAND}
+            "-DGENERATOR=$<TARGET_FILE:example_declarations>"
+            "-DANALYZER=${LUNARIS_LUAU_ANALYZE}"
+            "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/typecheck"
+            "-DSOURCES=${CMAKE_CURRENT_SOURCE_DIR}/tests/typecheck"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/typecheck/run.cmake")
 endif()
 
 if(LUNARIS_BUILD_BENCHMARKS)

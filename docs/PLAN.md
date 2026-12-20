@@ -4,8 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** 0.7 abschließen und den Benchmark-Vergleich auswerten.
-Danach 0.8 mit den Typdeklarationen beginnen. 0.1–0.6 sind versioniert.
+**Nächster Schritt:** Für 0.9 den Lebensdauervertrag der Views und die
+Darstellung exakter 64-Bit-Werte festlegen. 0.1–0.8 sind abgeschlossen.
 
 ## Zielsatz
 
@@ -417,19 +417,21 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 ### 0.8 – Typdeklarationen
 
 - **Typisierte Luau-Deklarationen:** gebundene C++-Funktionen, UserTypes,
-  Container und `Object` erhalten passende Luau-Typdeklarationen. Format und
-  Prüfwerkzeug werden zu Beginn der Phase festgelegt.
+  Container und `Object` erhalten Luau-Typdeklarationen als Analysemodul.
+  `TypeDeclarations` registriert Signaturen ausdrücklich. Der Luau-Analyzer
+  prüft das erzeugte Modul und die Beispielskripte. Das Format ist in
+  [TYPE_DECLARATIONS.md](TYPE_DECLARATIONS.md) dokumentiert.
 
 #### 0.8 fertig, wenn
 
-- [ ] Das Deklarationsformat ist festgelegt und dokumentiert, einschließlich
+- [x] Das Deklarationsformat ist festgelegt und dokumentiert, einschließlich
       der Abbildung von Overloads, `std::optional` und `std::variant`.
-- [ ] Deklarationen bilden Funktionen, UserTypes (Methoden, Properties,
+- [x] Deklarationen bilden Funktionen, UserTypes (Methoden, Properties,
       Konstruktoren, Enums), Container und `Object` ab.
-- [ ] An einem Example ist geprüft, dass ein Typfehler im Script vom
+- [x] An einem Example ist geprüft, dass ein Typfehler im Script vom
       Prüfwerkzeug erkannt wird.
-- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
-- [ ] `project(Lunaris VERSION 0.8.0)` und Git-Tag `v0.8.0`
+- [x] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
+- [x] `project(Lunaris VERSION 0.8.0)` und Git-Tag `v0.8.0`
 
 ### 0.9 – Erweiterte Wertrepräsentation
 
