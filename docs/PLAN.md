@@ -4,8 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** Für 0.9 den Lebensdauervertrag der Views und die
-Darstellung exakter 64-Bit-Werte festlegen. 0.1–0.8 sind abgeschlossen.
+**Nächster Schritt:** 1.0 stabilisieren und die öffentlichen API-Verträge
+dokumentieren. 0.1–0.9 sind abgeschlossen.
 
 ## Zielsatz
 
@@ -448,6 +448,13 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
   API-Vertrags sein, auch über Suspensionspunkte, weil 1.1 darauf aufbaut.
 - Exakte 64-Bit-Ganzzahlen über 2^53; die Repräsentation (etwa `Buffer` oder
   ein eigener Typ) wird vor der API festgelegt.
+
+#### 0.9 fertig, wenn
+
+- [x] Views haben einen dokumentierten Lebensdauervertrag und Tests.
+- [x] `Int64` und `UInt64` übertragen alle Bits über acht Buffer-Bytes.
+- [x] Beispiele und öffentliche Doxygen-Kommentare sind vorhanden.
+- [x] `project(Lunaris VERSION 0.9.0)` und Git-Tag `v0.9.0`
 
 ### 1.0 – Stabilisierung
 
