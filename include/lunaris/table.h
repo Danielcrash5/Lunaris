@@ -17,6 +17,7 @@ namespace lunaris {
 class Function;
 class ScriptResult;
 class Variable;
+class Object;
 
 namespace detail {
 class StateContext;
@@ -126,6 +127,18 @@ class TableField {
     /// @throws Error with ErrorKind::timeout if this State's sandbox execution
     /// limit is exceeded.
     [[nodiscard]] Type type() const;
+
+    /// @brief Retains the current field value, including nil.
+    /// @return A handle to the value.
+    /// @throws Error if the State is closed or a metamethod raises.
+    [[nodiscard]] Object object() const;
+
+    /// @brief Assigns a retained value to the field.
+    /// @param value The value from this State.
+    /// @return This field.
+    /// @throws Error if either State is closed, the States differ, or the
+    /// field cannot be written.
+    TableField &operator=(const Object &value);
 
     /// @brief Gets the field as the requested C++ type.
     ///

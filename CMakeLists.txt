@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # Die Version steht nur hier.
-project(Lunaris VERSION 0.6.0 LANGUAGES CXX)
+project(Lunaris VERSION 0.7.0 LANGUAGES CXX)
 
 # Nur im eigenen Repo: compile_commands.json fuer clang-tidy.
 if(PROJECT_IS_TOP_LEVEL)
@@ -48,6 +48,7 @@ add_library(Lunaris STATIC
     src/state_context.cpp
     src/error.cpp
     src/script_result.cpp
+    src/object.cpp
     src/type.cpp
     src/variable.cpp
     src/function.cpp

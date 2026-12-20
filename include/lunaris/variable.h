@@ -15,6 +15,7 @@
 namespace lunaris {
 
 class State;
+class Object;
 
 namespace detail {
 class StateContext;
@@ -63,6 +64,18 @@ class Variable {
     /// @return The type. Type::nil if the global is not set.
     /// @throws Error with ErrorKind::state if the State is closed.
     [[nodiscard]] Type type() const;
+
+    /// @brief Retains the current global value, including nil.
+    /// @return A handle to the current value.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    [[nodiscard]] Object object() const;
+
+    /// @brief Sets the global to a retained value.
+    /// @param value The value from this State.
+    /// @return This Variable.
+    /// @throws Error if either State is closed, the States differ, or the
+    /// global cannot be written.
+    Variable &operator=(const Object &value);
 
     /// @brief Gets the value of the global as the requested C++ type.
     ///

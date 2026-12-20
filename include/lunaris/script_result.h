@@ -15,6 +15,10 @@ namespace lunaris {
 
 class State;
 class Coroutine;
+class Object;
+namespace detail {
+struct ObjectAccess;
+}
 
 namespace detail {
 class StateContext;
@@ -69,6 +73,13 @@ class ScriptResult {
     /// @throws Error with ErrorKind::state if the State is closed.
     [[nodiscard]] Type type(std::uint32_t index) const;
 
+    /// @brief Retains one returned value as an independent Object.
+    /// @param index The zero-based result index.
+    /// @return A handle to the value.
+    /// @throws std::out_of_range if the index is outside the result.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    [[nodiscard]] Object object(std::uint32_t index) const;
+
     /// @brief Gets the value at the given index as the requested C++ type.
     ///
     /// Luau types are never converted into each other. The string `"10"` is
@@ -113,6 +124,8 @@ class ScriptResult {
     }
 
   private:
+    friend class Object;
+    friend struct detail::ObjectAccess;
     friend class ::lunaris::State;
     friend class ::lunaris::Function;
     friend class ::lunaris::Coroutine;

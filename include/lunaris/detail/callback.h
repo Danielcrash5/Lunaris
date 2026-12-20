@@ -4,6 +4,7 @@
 #include "lunaris/detail/state_context.h"
 #include "lunaris/detail/user_type.h"
 #include "lunaris/error.h"
+#include "lunaris/object.h"
 
 #include <lua.h>
 #include <lualib.h>
@@ -32,6 +33,7 @@
 namespace lunaris::detail {
 
 enum class CallbackParameterKind : std::uint8_t {
+    object,
     boolean,
     number,
     string,
@@ -184,6 +186,16 @@ class CallbackReader {
         return lua_type(m_state, m_index) == LUA_TNIL;
     }
 
+    [[nodiscard]] Object getObject() const {
+        if (m_stateContext == nullptr) {
+            throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                    .message = "lunaris: callback State is closed"});
+        }
+        return ObjectAccess::retain(
+            std::const_pointer_cast<StateContext>(m_stateContext->shared_from_this()),
+            m_state, m_index);
+    }
+
     [[nodiscard]] bool matches(const CallbackParameter &parameter) const {
         const int actualType = lua_type(m_state, m_index);
         if (parameter.optional && actualType == LUA_TNIL) {
@@ -202,6 +214,8 @@ class CallbackReader {
             return false;
         }
         switch (parameter.kind) {
+        case CallbackParameterKind::object:
+            return actualType != LUA_TNONE;
         case CallbackParameterKind::boolean:
             return actualType == LUA_TBOOLEAN;
         case CallbackParameterKind::number:
@@ -418,6 +432,7 @@ struct CallbackVariantTraits<std::variant<Values...>> {
 
 template <typename Value>
 concept CallbackUserType = std::is_class_v<Value> && !GettableValue<Value> &&
+                           !std::same_as<Value, Object> &&
                            std::same_as<Value, std::remove_cvref_t<Value>> &&
                            !SharedUserTypeTraits<Value>::value &&
                            !CallbackOptionalTraits<Value>::value &&
@@ -449,6 +464,7 @@ concept CallbackSharedUserTypeArgument =
 
 template <typename Value>
 concept CallbackReturnLeafValue =
+    std::same_as<Value, Object> ||
     (SettableValue<Value> && std::same_as<Value, std::remove_cvref_t<Value>>) ||
     (CallbackUserType<Value> && std::is_move_constructible_v<Value>) ||
     (CallbackSharedUserType<Value> && std::is_move_constructible_v<Value>) ||
@@ -456,6 +472,7 @@ concept CallbackReturnLeafValue =
 
 template <typename Value>
 concept CallbackArgumentLeafValue =
+    std::same_as<Value, Object> ||
     (GettableValue<Value> && !std::same_as<Value, Function> &&
      !std::same_as<Value, Table> &&
      std::same_as<Value, std::remove_cvref_t<Value>>) ||
@@ -718,7 +735,9 @@ template <typename Value>
 void validateCallbackReturn(const Value &value,
                             const StateContext &stateContext) {
     using T = std::remove_cvref_t<Value>;
-    if constexpr (CallbackEnumValue<T>) {
+    if constexpr (std::same_as<T, Object>) {
+        ObjectAccess::validate(value, stateContext);
+    } else if constexpr (CallbackEnumValue<T>) {
         const auto integer =
             static_cast<long double>(std::to_underlying(value));
         constexpr long double maxSafeInteger = 9007199254740991.0L;
@@ -759,7 +778,9 @@ template <typename Value>
 int pushCallbackReturn(lua_State *state, Value &&value,
                        const StateContext &stateContext) {
     using T = std::remove_cvref_t<Value>;
-    if constexpr (std::same_as<T, bool>) {
+    if constexpr (std::same_as<T, Object>) {
+        ObjectAccess::push(value, state, stateContext);
+    } else if constexpr (std::same_as<T, bool>) {
         lua_pushboolean(state, value);
     } else if constexpr (std::same_as<T, double>) {
         lua_pushnumber(state, value);
@@ -952,6 +973,8 @@ template <typename Callable> class CallbackModel final : public Callback {
             using Types = typename CallbackVariantTraits<T>::types;
             return makeVariantParameter<T>(
                 std::make_index_sequence<std::tuple_size_v<Types>>{});
+        } else if constexpr (std::same_as<T, Object>) {
+            return {CallbackParameterKind::object};
         } else if constexpr (std::same_as<T, bool>) {
             return {CallbackParameterKind::boolean};
         } else if constexpr (std::same_as<T, std::string> ||
@@ -1099,7 +1122,9 @@ template <typename Callable> class CallbackModel final : public Callback {
 
     template <typename Argument>
     static decltype(auto) readCallbackArgument(const CallbackReader &reader) {
-        if constexpr (GettableValue<Argument>) {
+        if constexpr (std::same_as<Argument, Object>) {
+            return reader.getObject();
+        } else if constexpr (GettableValue<Argument>) {
             return readValue<Argument>(reader);
         } else if constexpr (CallbackEnumValue<Argument>) {
             return reader.template getEnum<Argument>();
@@ -1160,6 +1185,10 @@ template <typename Callable> class CallbackModel final : public Callback {
 
 inline bool callbackParameterTypesOverlap(const CallbackParameter &left,
                                           const CallbackParameter &right) {
+    if (left.kind == CallbackParameterKind::object ||
+        right.kind == CallbackParameterKind::object) {
+        return true;
+    }
     if (left.kind == CallbackParameterKind::variant && left.alternatives) {
         for (const CallbackParameter &alternative : *left.alternatives) {
             if (callbackParameterTypesOverlap(alternative, right)) {

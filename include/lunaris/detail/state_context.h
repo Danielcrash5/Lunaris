@@ -28,7 +28,7 @@ class Callback;
 ///
 /// Shared between a State and the objects that outlive it, so that they can
 /// detect that the State is gone.
-class StateContext {
+class StateContext : public std::enable_shared_from_this<StateContext> {
   public:
     /// @brief Creates a new Luau state.
     /// @throws std::bad_alloc if the state could not be created.
