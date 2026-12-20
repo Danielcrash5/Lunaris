@@ -1,10 +1,13 @@
 #pragma once
 
+#include "lunaris/detail/user_type.h"
 #include "lunaris/script_result.h"
 
 #include <lua.h>
 
+#include <functional>
 #include <memory>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -63,6 +66,15 @@ class Object {
         return m_value.get<T>(0);
     }
 
+    /// @brief Borrows a registered UserType for the duration of a call.
+    /// @tparam T The registered C++ type.
+    /// @param visitor A callable taking T&. It must not retain the reference.
+    /// @throws Error if the State is closed or the value has another type.
+    template <typename T, typename Visitor>
+        requires std::invocable<Visitor, T &> &&
+                 std::same_as<std::invoke_result_t<Visitor, T &>, void>
+    void visitUserType(Visitor &&visitor) const;
+
     /// @brief Compares values using Luau raw equality.
     /// @param other The value to compare.
     /// @return True when both values are equal. Values from different States
@@ -88,6 +100,16 @@ struct ObjectAccess {
     static void push(const Object &object, lua_State *state,
                      const StateContext &context);
     static std::vector<std::pair<Object, Object>> entries(const Object &object);
+    static void *userdata(const Object &object, const std::type_info &type);
 };
 } // namespace detail
+
+template <typename T, typename Visitor>
+    requires std::invocable<Visitor, T &> &&
+             std::same_as<std::invoke_result_t<Visitor, T &>, void>
+void Object::visitUserType(Visitor &&visitor) const {
+    auto *storage = static_cast<detail::UserTypeStorage<T> *>(
+        detail::ObjectAccess::userdata(*this, typeid(T)));
+    std::invoke(std::forward<Visitor>(visitor), storage->get());
+}
 } // namespace lunaris

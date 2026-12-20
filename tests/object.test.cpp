@@ -7,6 +7,22 @@
 #include <utility>
 
 namespace {
+struct Point {
+    int x;
+};
+
+TEST(Object, VisitsRegisteredUserType) {
+    lunaris::State state;
+    state.registerUserType<Point>("Point");
+    state.setFunction("make", [] { return Point{3}; });
+    auto object = state.script("return make()").object(0);
+    object.visitUserType<Point>([](Point &point) { point.x = 8; });
+    int value = 0;
+    object.visitUserType<Point>(
+        [&value](const Point &point) { value = point.x; });
+    EXPECT_EQ(value, 8);
+    EXPECT_THROW(object.visitUserType<int>([](int &) {}), lunaris::Error);
+}
 TEST(Object, AssignsGlobalsAndFields) {
     lunaris::State state;
     auto value = state.script("return { x = 4 }").object(0);
@@ -31,6 +47,9 @@ TEST(Object, RetainsCopiesAndNil) {
     EXPECT_TRUE(copy == table);
     EXPECT_FALSE(table == nil);
     EXPECT_EQ(copy.get<lunaris::Table>()["x"].get<int>(), 7);
+    copy = nil;
+    EXPECT_EQ(copy.type(), lunaris::Type::nil);
+    EXPECT_EQ(table.type(), lunaris::Type::table);
     EXPECT_THROW((void)nil.get<int>(), lunaris::Error);
     EXPECT_THROW((void)result.object(3), std::out_of_range);
 }

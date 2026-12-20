@@ -82,6 +82,23 @@ detail::ObjectAccess::entries(const Object &object) {
     return result;
 }
 
+void *detail::ObjectAccess::userdata(const Object &object,
+                                     const std::type_info &type) {
+    const auto &context = object.m_value.m_stateContext;
+    lua_State *state = requireState(context);
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    pushReference(state, object.m_value.m_references.at(0));
+    const int tag = context->userTypeTag(type);
+    void *data = tag < 0 ? nullptr : lua_touserdatatagged(state, -1, tag);
+    const auto *header = static_cast<const UserTypeStorageHeader *>(data);
+    if (header == nullptr || header->type == nullptr || *header->type != type) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::type,
+            .message = "lunaris: Object has a different UserType"});
+    }
+    return data;
+}
+
 Object ScriptResult::object(std::uint32_t index) const {
     if (index >= size()) {
         throw std::out_of_range("lunaris: ScriptResult index out of range");
