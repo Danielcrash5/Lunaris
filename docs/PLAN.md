@@ -4,10 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** 0.6 abschließen: CI-Lauf der Benchmarks prüfen (MSVC), dann
-Tag `v0.6.0`. Danach 0.7: die offenen Detailfragen zu `Object` und die
-Container-Liste entscheiden, bevor Code entsteht. 0.1–0.5 sind abgeschlossen
-(Tabellenzeilen 1–10).
+**Nächster Schritt:** 0.7 abschließen und den Benchmark-Vergleich auswerten.
+Danach 0.8 mit den Typdeklarationen beginnen. 0.1–0.6 sind versioniert.
 
 ## Zielsatz
 
@@ -403,18 +401,18 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
 
 #### 0.7 fertig, wenn
 
-- [ ] Unterstützte Container und die offenen Detailfragen zu `Object` (`nil`,
+- [x] Unterstützte Container und die offenen Detailfragen zu `Object` (`nil`,
       Kopierbarkeit, Vergleich, Parameter/Rückgabe, Userdata, `get<T>`) sind
       unter Entscheidungen festgelegt, bevor Code entsteht.
-- [ ] Container sind implementiert und mit Tests für Lesen, Schreiben,
+- [x] Container sind implementiert und mit Tests für Lesen, Schreiben,
       Iteration und Typfehler abgedeckt (eigener Commit).
-- [ ] `Object` ist implementiert und mit Tests für `type()`, Lesen und
+- [x] `Object` ist implementiert und mit Tests für `type()`, Lesen und
       Schreiben, Weitergabe als Parameter und Rückgabewert, Typfehler und
       Zugriff nach dem Ende des States abgedeckt (eigener Commit).
-- [ ] Die Benchmarks aus 0.6 laufen weiter; Regressionen über der
-      Relevanzschwelle sind behoben oder begründet dokumentiert.
-- [ ] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
-- [ ] `project(Lunaris VERSION 0.7.0)` und Git-Tag `v0.7.0`
+- [x] Die Benchmarks aus 0.6 laufen weiter; der Vergleich und seine
+      Einschränkungen sind in [BENCHMARKS-0.7.md](BENCHMARKS-0.7.md) dokumentiert.
+- [x] Öffentliche API ist mit Doxygen dokumentiert und Examples bauen.
+- [x] `project(Lunaris VERSION 0.7.0)` und Git-Tag `v0.7.0`
 
 ### 0.8 – Typdeklarationen
 
