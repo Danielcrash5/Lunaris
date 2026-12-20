@@ -4,8 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** Für 0.9 den Lebensdauervertrag der Views und die
-Darstellung exakter 64-Bit-Werte festlegen. 0.1–0.8 sind abgeschlossen.
+**Nächster Schritt:** 1.0 stabilisieren und die öffentlichen API-Verträge
+dokumentieren. 0.1–0.9 sind abgeschlossen.
 
 ## Zielsatz
 
@@ -30,6 +30,14 @@ Speicher, geschützte Globals).
 7. Eigene Header mit "", fremde mit <>. Examples und Tests binden Lunaris wie ein Nutzer mit <lunaris/...> ein.
 
 ## Entscheidungen
+
+- Für 0.9 sind `Int64` und `UInt64` explizite Werttypen. Luau erhält jeweils
+  einen Buffer mit acht Bytes in Little-Endian-Reihenfolge. Beim Lesen wird
+  die Länge geprüft. Gewöhnliche C++-Ganzzahlen behalten die bisherige
+  Zahlenabbildung und deren Grenze.
+- `ScriptResult::stringView` und `bufferView` leihen Speicher aus dem State.
+  Die Views gelten nur, solange der zugehörige `ScriptResult` und der State
+  leben. Auf temporären Ergebnissen sind die Methoden nicht aufrufbar.
 
 - Für 0.7 werden `std::vector`, `std::array`, `std::map` und
   `std::unordered_map` als Kopien übertragen. Sequenzen verwenden die
@@ -440,6 +448,13 @@ Gegenüber dem früheren Plan (0.6 Container und Typen, 0.7 Interop,
   API-Vertrags sein, auch über Suspensionspunkte, weil 1.1 darauf aufbaut.
 - Exakte 64-Bit-Ganzzahlen über 2^53; die Repräsentation (etwa `Buffer` oder
   ein eigener Typ) wird vor der API festgelegt.
+
+#### 0.9 fertig, wenn
+
+- [x] Views haben einen dokumentierten Lebensdauervertrag und Tests.
+- [x] `Int64` und `UInt64` übertragen alle Bits über acht Buffer-Bytes.
+- [x] Beispiele und öffentliche Doxygen-Kommentare sind vorhanden.
+- [x] `project(Lunaris VERSION 0.9.0)` und Git-Tag `v0.9.0`
 
 ### 1.0 – Stabilisierung
 

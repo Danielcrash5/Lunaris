@@ -85,6 +85,12 @@ int Function::pushArgument(lua_State *state) {
         }
         break;
     }
+    case ArgumentKind::exactInteger: {
+        void *destination = lua_newbuffer(state, argument->integerBytes.size());
+        std::memcpy(destination, argument->integerBytes.data(),
+                    argument->integerBytes.size());
+        break;
+    }
     }
     return 1;
 }

@@ -72,6 +72,33 @@ std::uint32_t ScriptResult::size() const noexcept {
     return static_cast<std::uint32_t>(m_references.size());
 }
 
+std::string_view ScriptResult::stringView(std::uint32_t index) const & {
+    if (index >= size()) {
+        throw std::out_of_range("lunaris: ScriptResult index out of range");
+    }
+    return getReferencedValue<std::string_view>(
+        requireOpenState(m_stateContext), m_references[index], LUA_TSTRING,
+        "string", [](lua_State *state, int stackIndex) {
+            std::size_t length = 0;
+            const char *data = lua_tolstring(state, stackIndex, &length);
+            return std::string_view(data, length);
+        });
+}
+
+std::span<const std::byte>
+ScriptResult::bufferView(std::uint32_t index) const & {
+    if (index >= size()) {
+        throw std::out_of_range("lunaris: ScriptResult index out of range");
+    }
+    return getReferencedValue<std::span<const std::byte>>(
+        requireOpenState(m_stateContext), m_references[index], LUA_TBUFFER,
+        "buffer", [](lua_State *state, int stackIndex) {
+            std::size_t length = 0;
+            const void *data = lua_tobuffer(state, stackIndex, &length);
+            return std::span(static_cast<const std::byte *>(data), length);
+        });
+}
+
 Type ScriptResult::type(std::uint32_t index) const {
     if (index >= m_references.size()) {
         throw std::out_of_range("lunaris: ScriptResult index out of range");

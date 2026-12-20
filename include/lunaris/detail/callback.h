@@ -792,6 +792,10 @@ int pushCallbackReturn(lua_State *state, Value &&value,
                          std::same_as<T, std::string_view>) {
         const char *data = value.empty() ? "" : value.data();
         lua_pushlstring(state, data, value.size());
+    } else if constexpr (ExactIntegerValue<T>) {
+        const auto bytes = value.bytes();
+        void *destination = lua_newbuffer(state, bytes.size());
+        std::memcpy(destination, bytes.data(), bytes.size());
     } else if constexpr (std::same_as<T, Buffer>) {
         void *destination = lua_newbuffer(state, value.size());
         if (value.size() > 0) {
@@ -982,7 +986,7 @@ template <typename Callable> class CallbackModel final : public Callback {
                              std::same_as<T, const char *> ||
                              std::same_as<T, char *>) {
             return {CallbackParameterKind::string};
-        } else if constexpr (std::same_as<T, Buffer>) {
+        } else if constexpr (std::same_as<T, Buffer> || ExactIntegerValue<T>) {
             return {CallbackParameterKind::buffer};
         } else if constexpr (CallbackUserType<T>) {
             return {CallbackParameterKind::userType, &typeid(T)};
