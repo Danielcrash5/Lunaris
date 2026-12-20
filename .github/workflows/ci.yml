@@ -38,6 +38,7 @@ jobs:
         include:
           - name: Linux (GCC)
             os: ubuntu-24.04
+            cmake-args: -DCMAKE_CXX_COMPILER=g++-13
           - name: Windows (MSVC)
             os: windows-latest
             cmake-args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
@@ -46,7 +47,7 @@ jobs:
 
       - name: Install Ninja (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-13
 
       - name: Set up MSVC (Windows)
         if: runner.os == 'Windows'

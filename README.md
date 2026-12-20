@@ -12,8 +12,8 @@ errors with exceptions and optionally supports sandboxed script execution.
 ## Requirements
 
 - CMake 3.25 or newer
-- A C++23 compiler with `std::expected` (GCC 12+, Clang 16+, MSVC 2022 17.3+).
-  These are the targeted minimums and are not yet verified by CI.
+- A C++23 compiler and standard library with `std::expected`.
+  See the [supported builds](docs/SUPPORT.md) for the CI matrix.
 
 Luau and GoogleTest are vendored in `thirdparty/`. Nothing else needs to be
 installed.
@@ -80,6 +80,9 @@ setup.
 
 See [extended values](docs/EXTENDED_VALUES.md) for exact integer encoding and
 the lifetime rules for borrowed result views.
+
+The [API guide](docs/API_GUIDE.md) covers embedding, bindings and errors.
+See the [changelog](CHANGELOG.md) for release history.
 
 `scriptFile()` and `safeScriptFile()` run `.lua` and `.luau` source files.
 Loading `.luac` bytecode requires explicitly passing
