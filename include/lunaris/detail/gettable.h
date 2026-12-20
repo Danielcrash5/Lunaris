@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lunaris/buffer.h"
+#include "lunaris/exact_integer.h"
 
 #include <algorithm>
 #include <concepts>
@@ -59,7 +60,7 @@ concept GettableValue =
     (std::same_as<T, bool> || std::same_as<T, float> ||
      std::same_as<T, double> || std::same_as<T, std::string> ||
      std::same_as<T, Buffer> || std::same_as<T, Function> ||
-     std::same_as<T, Table> ||
+     std::same_as<T, Table> || ExactIntegerValue<T> ||
      detail::GettableInteger<T>);
 
 /// @brief The C++ types that can be assigned to a Variable or table field: all
@@ -91,6 +92,8 @@ template <GettableValue T, typename Source>
         return source.getString();
     } else if constexpr (std::same_as<T, Buffer>) {
         return source.getBuffer();
+    } else if constexpr (ExactIntegerValue<T>) {
+        return T::fromBuffer(source.getBuffer());
     } else if constexpr (std::same_as<T, Function>) {
         return source.getFunction();
     } else if constexpr (std::same_as<T, Table>) {

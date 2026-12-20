@@ -116,6 +116,7 @@ class Function {
         number,
         string,
         buffer,
+        exactInteger,
     };
 
     struct Argument {
@@ -124,6 +125,7 @@ class Function {
         double numberValue = 0.0;
         std::string_view stringValue{};
         const Buffer *bufferValue = nullptr;
+        std::array<std::byte, 8> integerBytes{};
     };
 
     template <typename T>
@@ -147,6 +149,10 @@ class Function {
         } else if constexpr (std::same_as<Value, Buffer>) {
             Argument argument{ArgumentKind::buffer};
             argument.bufferValue = &value;
+            return argument;
+        } else if constexpr (ExactIntegerValue<Value>) {
+            Argument argument{ArgumentKind::exactInteger};
+            argument.integerBytes = value.bytes();
             return argument;
         } else if constexpr (std::is_pointer_v<Value> ||
                              std::is_array_v<Value>) {

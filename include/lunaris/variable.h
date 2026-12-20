@@ -131,6 +131,8 @@ class Variable {
             setString(std::string_view(value));
         } else if constexpr (std::same_as<T, Buffer>) {
             setBuffer(value);
+        } else if constexpr (ExactIntegerValue<T>) {
+            setBuffer(value.toBuffer());
         } else if constexpr (std::is_pointer_v<std::decay_t<T>>) {
             setCString(value);
         } else {

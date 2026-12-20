@@ -149,7 +149,8 @@ class TypeDeclarations {
                              std::same_as<Value, const char *> ||
                              std::same_as<Value, char *>) {
             return "string";
-        } else if constexpr (std::same_as<Value, Buffer>) {
+        } else if constexpr (std::same_as<Value, Buffer> ||
+                             ExactIntegerValue<Value>) {
             return "buffer";
         } else if constexpr (std::same_as<Value, Object>) {
             return "unknown";
