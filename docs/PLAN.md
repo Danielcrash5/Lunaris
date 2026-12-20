@@ -31,6 +31,14 @@ Speicher, geschützte Globals).
 
 ## Entscheidungen
 
+- Für 0.9 sind `Int64` und `UInt64` explizite Werttypen. Luau erhält jeweils
+  einen Buffer mit acht Bytes in Little-Endian-Reihenfolge. Beim Lesen wird
+  die Länge geprüft. Gewöhnliche C++-Ganzzahlen behalten die bisherige
+  Zahlenabbildung und deren Grenze.
+- `ScriptResult::stringView` und `bufferView` leihen Speicher aus dem State.
+  Die Views gelten nur, solange der zugehörige `ScriptResult` und der State
+  leben. Auf temporären Ergebnissen sind die Methoden nicht aufrufbar.
+
 - Für 0.7 werden `std::vector`, `std::array`, `std::map` und
   `std::unordered_map` als Kopien übertragen. Sequenzen verwenden die
   Luau-Indizes ab 1, Maps unterstützen String- und Zahlenschlüssel.
