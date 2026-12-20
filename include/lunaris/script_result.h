@@ -95,7 +95,8 @@ class ScriptResult {
     /// @brief Prevents borrowing from a temporary result.
     /// @param index The result index.
     /// @return Not applicable, the function is deleted.
-    std::string_view stringView(std::uint32_t index) const && = delete;
+    [[nodiscard]] std::string_view
+    stringView(std::uint32_t index) const && = delete;
 
     /// @brief Borrows the bytes of a Luau buffer.
     ///
@@ -111,7 +112,8 @@ class ScriptResult {
     /// @brief Prevents borrowing from a temporary result.
     /// @param index The result index.
     /// @return Not applicable, the function is deleted.
-    std::span<const std::byte> bufferView(std::uint32_t index) const && = delete;
+    [[nodiscard]] std::span<const std::byte>
+    bufferView(std::uint32_t index) const && = delete;
 
     /// @brief Gets the value at the given index as the requested C++ type.
     ///
@@ -120,16 +122,13 @@ class ScriptResult {
     /// following pairs work, everything else is an Error with
     /// ErrorKind::type:
     ///
-    /// | T                          | Luau type | Rule                        |
-    /// |----------------------------|-----------|-----------------------------|
-    /// | `bool`                     | boolean   | exact value                 |
-    /// | `double`                   | number    | exact value, including NaN and +-inf |
-    /// | `float`                    | number    | rounded; NaN and +-inf unchanged; a finite value beyond the range of `float` is ErrorKind::range |
-    /// | integer types (see below)  | number    | must be a whole number and in range |
-    /// | `std::string`              | string    | all bytes, including NUL    |
-    /// | Buffer                     | buffer    | a copy of the bytes         |
-    /// | Function                   | function  | a retained callable handle  |
-    /// | Table                      | table     | a retained table handle     |
+    /// - `bool` reads a boolean.
+    /// - `double` and `float` read a number. A finite value outside the
+    ///   range of float produces ErrorKind::range.
+    /// - Integer types read whole numbers in the range described below.
+    /// - `std::string` copies all string bytes, including NUL.
+    /// - Buffer copies a buffer. Int64 and UInt64 decode an eight-byte buffer.
+    /// - Function and Table retain their respective values.
     ///
     /// Integers: Luau numbers are doubles, so a whole number above 2^53 may
     /// already have lost information. Every integer type is therefore limited
@@ -137,8 +136,8 @@ class ScriptResult {
     /// is not finite or has a fractional part is an Error with
     /// ErrorKind::type. A whole number outside the range of T, or outside
     /// +-(2^53 - 1), is an Error with ErrorKind::range. `-0.0` gives 0.
-    /// `bool` and the character types are not integers here. There is no
-    /// `std::string_view`, because it would point into memory of the State.
+    /// `bool` and the character types are not integers here. Use stringView()
+    /// for a borrowed string with the result's lifetime.
     ///
     /// @tparam T The type to return, see GettableValue.
     /// @param index The index of the value, starting at 0.
@@ -151,8 +150,7 @@ class ScriptResult {
     /// @throws Error with ErrorKind::range if the value is out of range for T.
     /// @throws std::bad_alloc if copying a string or a Buffer runs out of
     /// memory. Getting a Function or Table retains a reference in the State.
-    template <GettableValue T>
-    [[nodiscard]] T get(std::uint32_t index) const {
+    template <GettableValue T> [[nodiscard]] T get(std::uint32_t index) const {
         return detail::readValue<T>(Reader{*this, index});
     }
 

@@ -50,7 +50,8 @@ constexpr IntegerBounds integerBounds() noexcept {
 } // namespace detail
 
 /// @brief The C++ types that get<T>() of ScriptResult and Variable can return:
-/// `bool`, `float`, `double`, `std::string`, Buffer, Function, Table and the
+/// `bool`, `float`, `double`, `std::string`, Buffer, Int64, UInt64,
+/// Function, Table and the
 /// integer types of up to 64 bits (not `bool` and not the character types such
 /// as `char` or `char8_t`). Types with `const`, `volatile` or a reference are
 /// not accepted.

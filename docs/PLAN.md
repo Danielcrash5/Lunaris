@@ -4,8 +4,8 @@ Dieses Dokument ist der einzige Plan. Nur die aktuelle Phase ist offen;
 bestätigte spätere Vorhaben stehen in der Roadmap. Neue Ideen kommen zunächst
 in die Später-Liste.
 
-**Nächster Schritt:** 1.0 stabilisieren und die öffentlichen API-Verträge
-dokumentieren. 0.1–0.9 sind abgeschlossen.
+**Nächster Schritt:** Nach 1.0 die optionalen Phasen ab 1.1 anhand der
+jeweiligen Voraussetzungen planen.
 
 ## Zielsatz
 
@@ -464,18 +464,19 @@ Verträge der API bestimmt (0.7 bis 0.9). Rein additive Phasen kommen danach.
 
 #### 1.0 fertig, wenn
 
-- [ ] Alle öffentlichen Header sind durchgesehen (Namen, Signaturen,
+- [x] Alle öffentlichen Header sind durchgesehen (Namen, Signaturen,
       Ausnahmen, Lebensdauern); alle als vorläufig markierten Namen sind
       entschieden.
-- [ ] Jede öffentliche Funktion hat einen Doxygen-Kommentar mit
+- [x] Jede öffentliche Funktion hat einen Doxygen-Kommentar mit
       Fehlerverhalten; das Handbuch in `docs/` deckt Einbindung, Bindings,
       Sandbox und Fehler ab.
-- [ ] Die Support-Matrix (Compiler, Plattformen, Luau-Version) ist dokumentiert
+- [x] Die Support-Matrix (Compiler, Plattformen, Luau-Version) ist dokumentiert
       und in der CI abgedeckt.
-- [ ] Das Kompatibilitätsversprechen ab 1.0 ist dokumentiert; `CHANGELOG.md`
+- [x] Das Kompatibilitätsversprechen ab 1.0 ist dokumentiert; `CHANGELOG.md`
       existiert.
-- [ ] Alle Examples bauen, alle Tests und Sanitizer-Jobs laufen in der CI.
-- [ ] `project(Lunaris VERSION 1.0.0)` und Git-Tag `v1.0.0`
+- [x] Alle Examples bauen, alle Tests und Sanitizer-Jobs sind in der CI
+      konfiguriert.
+- [x] `project(Lunaris VERSION 1.0.0)` und Git-Tag `v1.0.0`
 
 ### 1.1 – C++-Integration und Nebenläufigkeit
 

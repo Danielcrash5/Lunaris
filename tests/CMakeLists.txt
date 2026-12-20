@@ -1,6 +1,7 @@
 include(GoogleTest)
 
 add_executable(LunarisTests
+    api_contract.test.cpp
     state.test.cpp
     state_context.test.cpp
     allocator.test.cpp
@@ -31,3 +32,17 @@ add_executable(LunarisTests
 target_link_libraries(LunarisTests PRIVATE Lunaris::Lunaris GTest::gtest_main)
 
 gtest_discover_tests(LunarisTests)
+
+# Each public header must compile as the first include in a translation unit.
+set(lunaris_public_headers
+    buffer container coroutine declarations error exact_integer function object
+    script_result size state table type variable
+)
+set(lunaris_header_sources)
+foreach(header IN LISTS lunaris_public_headers)
+    set(source "${CMAKE_CURRENT_BINARY_DIR}/headers/${header}.cpp")
+    file(GENERATE OUTPUT "${source}" CONTENT "#include <lunaris/${header}.h>\n")
+    list(APPEND lunaris_header_sources "${source}")
+endforeach()
+add_library(LunarisHeaderChecks OBJECT ${lunaris_header_sources})
+target_link_libraries(LunarisHeaderChecks PRIVATE Lunaris::Lunaris)
