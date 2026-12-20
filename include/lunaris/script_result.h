@@ -7,7 +7,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -79,6 +81,37 @@ class ScriptResult {
     /// @throws std::out_of_range if the index is outside the result.
     /// @throws Error with ErrorKind::state if the State is closed.
     [[nodiscard]] Object object(std::uint32_t index) const;
+
+    /// @brief Borrows the bytes of a Luau string.
+    ///
+    /// The view is valid only while this result and its State remain alive
+    /// and the result is not moved or assigned to.
+    /// @param index The zero-based result index.
+    /// @return A view that includes embedded NUL bytes.
+    /// @throws std::out_of_range if the index is outside the result.
+    /// @throws Error if the State is closed or the value is not a string.
+    [[nodiscard]] std::string_view stringView(std::uint32_t index) const &;
+
+    /// @brief Prevents borrowing from a temporary result.
+    /// @param index The result index.
+    /// @return Not applicable, the function is deleted.
+    std::string_view stringView(std::uint32_t index) const && = delete;
+
+    /// @brief Borrows the bytes of a Luau buffer.
+    ///
+    /// The view is valid only while this result and its State remain alive
+    /// and the result is not moved or assigned to. Luau may modify the bytes.
+    /// @param index The zero-based result index.
+    /// @return A read-only view of the bytes.
+    /// @throws std::out_of_range if the index is outside the result.
+    /// @throws Error if the State is closed or the value is not a buffer.
+    [[nodiscard]] std::span<const std::byte>
+    bufferView(std::uint32_t index) const &;
+
+    /// @brief Prevents borrowing from a temporary result.
+    /// @param index The result index.
+    /// @return Not applicable, the function is deleted.
+    std::span<const std::byte> bufferView(std::uint32_t index) const && = delete;
 
     /// @brief Gets the value at the given index as the requested C++ type.
     ///

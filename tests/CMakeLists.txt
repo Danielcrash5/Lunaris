@@ -17,6 +17,7 @@ add_executable(LunarisTests
     container.test.cpp
     declarations.test.cpp
     exact_integer.test.cpp
+    views.test.cpp
     variable_contract.test.cpp
     variable.test.cpp
     type.test.cpp
