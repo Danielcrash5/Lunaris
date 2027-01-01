@@ -15,6 +15,7 @@
 #include <lua.h>
 
 namespace lunaris {
+class Object;
 
 class TableField;
 class State;
@@ -31,6 +32,11 @@ class StateContext;
 /// State is closed.
 class Function {
   public:
+    /// @brief Retains this function as an untyped handle.
+    /// @return The handle.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    [[nodiscard]] Object object() const;
+
     /// @brief Releases the function reference. Does nothing if its State is
     /// already closed.
     ~Function();

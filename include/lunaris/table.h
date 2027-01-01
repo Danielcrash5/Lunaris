@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace lunaris {
 
@@ -66,6 +67,24 @@ class Table {
     /// @return Not applicable, the operator is deleted.
     Table &operator=(Table &&other) = delete;
 
+    /// @brief Retains this table as an untyped handle. It refers to the same
+    /// table; nothing is copied.
+    /// @return The handle.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    [[nodiscard]] Object object() const;
+
+    /// @brief Returns the raw length, like rawlen in Luau. __len is ignored.
+    /// For a table with holes any border may be returned.
+    /// @return The length of the array part.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    [[nodiscard]] std::size_t size() const;
+
+    /// @brief Returns a snapshot of all key/value pairs, read raw, in no
+    /// particular order. Include lunaris/object.h to use the result.
+    /// @return One retained handle per key and value.
+    /// @throws Error with ErrorKind::state if the State is closed.
+    [[nodiscard]] std::vector<std::pair<Object, Object>> entries() const;
+
     /// @brief Returns a proxy for a field in this table.
     ///
     /// String, boolean and numeric keys are supported. Integer keys must be
@@ -87,6 +106,7 @@ class Table {
     friend class ScriptResult;
     friend class Variable;
     friend class TableField;
+    friend class State;
 
     Table(const std::shared_ptr<detail::StateContext> &stateContext,
           int reference);
@@ -139,6 +159,18 @@ class TableField {
     /// @throws Error if either State is closed, the States differ, or the
     /// field cannot be written.
     TableField &operator=(const Object &value);
+
+    /// @brief Stores a reference to the table in the field (no copy).
+    /// @param value A table of the same State.
+    /// @return This field.
+    /// @throws Error like assigning an Object.
+    TableField &operator=(const Table &value);
+
+    /// @brief Stores the function in the field.
+    /// @param value A function of the same State.
+    /// @return This field.
+    /// @throws Error like assigning an Object.
+    TableField &operator=(const Function &value);
 
     /// @brief Gets the field as the requested C++ type.
     ///

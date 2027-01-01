@@ -4,7 +4,7 @@ A C++23 library for embedding [Luau](https://github.com/luau-lang/luau), with an
 API in the spirit of [sol3](https://github.com/ThePhD/sol2). Lunaris reports
 errors with exceptions and optionally supports sandboxed script execution.
 
-> **Version 1.0.0.** The public C++ API follows
+> **Version 1.1.0.** The public C++ API follows
 > [Semantic Versioning](docs/COMPATIBILITY.md).
 > See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
 

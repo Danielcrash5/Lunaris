@@ -21,6 +21,15 @@ The State owns the Luau VM. Handles and result views become invalid when the
 State closes. A State and its handles belong to one thread. Separate States
 can be used on separate threads.
 
+## Create tables
+
+```cpp
+auto config = state.createTable(0, 2);
+config["width"] = 1280;
+config["size"] = state.createTable(2); // nested
+state["config"] = config; // a reference, not a copy
+```
+
 ## Bind C++ values
 
 ```cpp

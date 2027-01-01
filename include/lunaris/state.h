@@ -5,8 +5,10 @@
 #include "lunaris/detail/user_type.h"
 #include "lunaris/error.h"
 #include "lunaris/function.h"
+#include "lunaris/object.h"
 #include "lunaris/script_result.h"
 #include "lunaris/size.h"
+#include "lunaris/table.h"
 #include "lunaris/variable.h"
 
 #include <lua.h>
@@ -418,6 +420,16 @@ class State {
     /// `state["x"] = 5`.
     /// @throws std::bad_alloc if copying the name runs out of memory.
     [[nodiscard]] Variable operator[](std::string_view name);
+
+    /// @brief Creates an empty table.
+    /// @param arrayHint Expected number of sequence elements (preallocation).
+    /// @param recordHint Expected number of other keys (preallocation).
+    /// @return A retained handle to the new table.
+    /// @throws Error with ErrorKind::state if the State is closed,
+    /// ErrorKind::range if a hint exceeds INT_MAX, ErrorKind::memory if the
+    /// Luau VM cannot allocate.
+    [[nodiscard]] Table createTable(std::size_t arrayHint = 0,
+                                    std::size_t recordHint = 0);
 
   private:
     template <typename> friend class UserTypeBuilder;

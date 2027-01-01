@@ -1,3 +1,4 @@
+#include "lunaris/table.h"
 #include "lunaris/variable.h"
 
 #include "lunaris/detail/stack_guard.h"
@@ -202,6 +203,14 @@ Variable &Variable::operator=(const Object &value) {
         throwLuaError(state, status);
     }
     return *this;
+}
+
+Variable &Variable::operator=(const Table &value) {
+    return *this = value.object();
+}
+
+Variable &Variable::operator=(const Function &value) {
+    return *this = value.object();
 }
 
 void Variable::ensureOpen() const {

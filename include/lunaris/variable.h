@@ -16,6 +16,8 @@ namespace lunaris {
 
 class State;
 class Object;
+class Table;
+class Function;
 
 namespace detail {
 class StateContext;
@@ -76,6 +78,18 @@ class Variable {
     /// @throws Error if either State is closed, the States differ, or the
     /// global cannot be written.
     Variable &operator=(const Object &value);
+
+    /// @brief Stores a reference to the table in the global (no copy).
+    /// @param value A table of the same State.
+    /// @return This variable.
+    /// @throws Error like assigning an Object.
+    Variable &operator=(const Table &value);
+
+    /// @brief Stores the function in the global.
+    /// @param value A function of the same State.
+    /// @return This variable.
+    /// @throws Error like assigning an Object.
+    Variable &operator=(const Function &value);
 
     /// @brief Gets the value of the global as the requested C++ type.
     ///

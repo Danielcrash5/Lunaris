@@ -69,8 +69,8 @@ template <typename Container>
 [[nodiscard]] Object toObject(State &state, const Container &container) {
     using Traits = detail::ContainerTraits<Container>;
     using Value = typename Traits::value_type;
-    auto object = state.script("return {}").object(0);
-    auto table = object.get<Table>();
+    auto table = state.createTable(Traits::sequence ? container.size() : 0,
+                                   Traits::sequence ? 0 : container.size());
     if constexpr (Traits::sequence) {
         std::uint64_t index = 1;
         for (const auto &value : container) {
@@ -81,7 +81,7 @@ template <typename Container>
             table[key] = value;
         }
     }
-    return object;
+    return table.object();
 }
 
 /// @brief Copies a Luau table into a supported C++ container.

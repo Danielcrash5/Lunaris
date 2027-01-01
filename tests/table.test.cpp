@@ -1,3 +1,5 @@
+#include "lunaris/function.h"
+#include "lunaris/object.h"
 #include <gtest/gtest.h>
 #include <lunaris/buffer.h>
 #include <lunaris/error.h>
@@ -166,4 +168,65 @@ TEST(TableTest, TableFieldsCanRetainFunctionsAndTables) {
     auto add = table["add"].get<lunaris::Function>();
     EXPECT_EQ(nested["value"].get<int>(), 9);
     EXPECT_EQ(add.call(20, 22).get<int>(0), 42);
+}
+
+TEST(TableCreate, IsUsableFromLuau) {
+    lunaris::State state;
+    auto table = state.createTable(2, 1);
+    table[1] = 10;
+    table[2] = 20;
+    table["name"] = "x";
+    state["t"] = table;
+    table[3] = 30; // same table, visible to Luau
+    EXPECT_EQ(state.script("return #t + t[3]").get<int>(0), 33);
+    EXPECT_EQ(table.size(), 3u);
+    EXPECT_EQ(table.entries().size(), 4u);
+}
+
+TEST(TableCreate, NestsAndReferencesItself) {
+    lunaris::State state;
+    auto outer = state.createTable();
+    outer["inner"] = state.createTable();
+    outer["self"] = outer;
+    state["t"] = outer;
+    EXPECT_TRUE(state.script("return t.self == t and t.inner ~= nil")
+                    .get<bool>(0));
+}
+
+TEST(TableCreate, LuauKeepsTheTableAlive) {
+    lunaris::State state;
+    {
+        auto table = state.createTable();
+        table["v"] = 1;
+        state["t"] = table;
+    }
+    EXPECT_EQ(state.script("return t.v").get<int>(0), 1);
+}
+
+TEST(TableCreate, AssignsFunctions) {
+    lunaris::State state;
+    auto source = state.script("return function() return 7 end");
+    auto function = source.get<lunaris::Function>(0);
+    auto table = state.createTable();
+    table["f"] = function;
+    state["g"] = function;
+    EXPECT_EQ(state.script("return g()").get<int>(0), 7);
+    EXPECT_EQ(table["f"].type(), lunaris::Type::function);
+}
+
+TEST(TableCreate, RejectsForeignState) {
+    lunaris::State first;
+    lunaris::State second;
+    const auto table = first.createTable();
+    EXPECT_THROW(second["t"] = table, lunaris::Error);
+    auto other = second.createTable();
+    EXPECT_THROW(other["t"] = table, lunaris::Error);
+}
+
+TEST(TableCreate, RejectsHugeHintAndClosedState) {
+    lunaris::State state;
+    EXPECT_THROW((void)state.createTable(static_cast<std::size_t>(-1)),
+                 lunaris::Error);
+    auto moved = std::move(state);
+    EXPECT_THROW((void)state.createTable(), lunaris::Error);
 }

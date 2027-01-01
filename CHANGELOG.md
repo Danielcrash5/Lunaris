@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Add `State::createTable`.
+- Assign `Table` and `Function` to globals and table fields.
+- Add `Table::size`, `Table::entries`, `Table::object` and `Function::object`.
+
 ## 1.0.0
 
 - Stabilize the public C++ API under Semantic Versioning.

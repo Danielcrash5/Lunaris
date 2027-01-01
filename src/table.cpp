@@ -5,6 +5,7 @@
 #include "lunaris/error.h"
 #include "lunaris/function.h"
 #include "lunaris/object.h"
+#include "lunaris/state.h"
 #include "runtime_error.h"
 
 #include <lua.h>
@@ -15,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -173,6 +175,19 @@ int protectedSetTableField(lua_State *state) {
     return 0;
 }
 
+struct TableCreation {
+    int arrayHint;
+    int recordHint;
+    int reference;
+};
+
+int protectedCreateTable(lua_State *state) {
+    auto *creation = static_cast<TableCreation *>(lua_touserdata(state, 1));
+    lua_createtable(state, creation->arrayHint, creation->recordHint);
+    creation->reference = lua_ref(state, -1);
+    return 0;
+}
+
 [[noreturn]] void throwLuaError(lua_State *state, int status) {
     std::string message = detail::errorValueMessage(state, -1);
     const ErrorKind kind =
@@ -259,6 +274,70 @@ Table::Table(const std::shared_ptr<detail::StateContext> &stateContext,
         }
         throw;
     }
+}
+
+Table State::createTable(std::size_t arrayHint, std::size_t recordHint) {
+    lua_State *state = luaState();
+    if (state == nullptr) {
+        throw Error(ErrorDetails{.kind = ErrorKind::state,
+                                 .message = "lunaris: State is closed"});
+    }
+    m_context->checkAllocatorFailure();
+    constexpr auto limit =
+        static_cast<std::size_t>(std::numeric_limits<int>::max());
+    if (arrayHint > limit || recordHint > limit) {
+        throw Error(ErrorDetails{
+            .kind = ErrorKind::range,
+            .message = "lunaris: the table size hint is too large"});
+    }
+    if (lua_checkstack(state, 2) == 0) {
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
+    }
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    TableCreation creation{static_cast<int>(arrayHint),
+                           static_cast<int>(recordHint), LUA_NOREF};
+    lua_pushcfunction(state, protectedCreateTable, "lunaris create table");
+    pushPointer(state, &creation);
+    const int status = lua_pcall(state, 1, 0, 0);
+    if (status != LUA_OK) {
+        throwLuaError(state, status);
+    }
+    return Table(m_context, creation.reference);
+}
+
+Object Table::object() const {
+    lua_State *state = requireOpenState(m_reference);
+    if (lua_checkstack(state, 2) == 0) {
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
+    }
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    lua_getref(state, m_reference->reference());
+    return detail::ObjectAccess::retain(m_reference->stateContext(), state, -1);
+}
+
+std::size_t Table::size() const {
+    lua_State *state = requireOpenState(m_reference);
+    if (lua_checkstack(state, 1) == 0) {
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
+    }
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    lua_getref(state, m_reference->reference());
+    return static_cast<std::size_t>(lua_objlen(state, -1));
+}
+
+std::vector<std::pair<Object, Object>> Table::entries() const {
+    return detail::ObjectAccess::entries(object());
+}
+
+TableField &TableField::operator=(const Table &value) {
+    return *this = value.object();
+}
+
+TableField &TableField::operator=(const Function &value) {
+    return *this = value.object();
 }
 
 TableField::TableField(std::shared_ptr<detail::TableReference> tableReference,

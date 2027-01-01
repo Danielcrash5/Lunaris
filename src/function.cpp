@@ -1,3 +1,4 @@
+#include "lunaris/object.h"
 #include "lunaris/function.h"
 
 #include "lunaris/detail/stack_guard.h"
@@ -41,6 +42,18 @@ void pushPointer(lua_State *state, const void *pointer) {
 Function::Function(std::shared_ptr<detail::StateContext> stateContext,
                    int reference) noexcept
     : m_stateContext(std::move(stateContext)), m_reference(reference) {
+}
+
+Object Function::object() const {
+    ensureOpen();
+    lua_State *state = m_stateContext->luaState();
+    if (lua_checkstack(state, 2) == 0) {
+        throw Error(ErrorDetails{.kind = ErrorKind::memory,
+                                 .message = "lunaris: not enough memory"});
+    }
+    [[maybe_unused]] const detail::StackGuard guard(state);
+    lua_getref(state, m_reference);
+    return detail::ObjectAccess::retain(m_stateContext, state, -1);
 }
 
 Function::~Function() {
